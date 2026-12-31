@@ -35,7 +35,7 @@ jobs:
       matrix:
         os: [macos-26-intel]
         ios: [26]
-        teste: [video]
+        teste: [muitas]
     name: "${{ matrix.teste }} iOS ${{ matrix.ios }} (${{ matrix.os }})"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
@@ -51,7 +51,7 @@ jobs:
           U=$(grep ^UDID= "$GITHUB_ENV" | cut -d= -f2)
           xcrun simctl boot "$U"; time xcrun simctl bootstatus "$U" -b | tail -2
       - name: Fotos de teste
-        if: contains(matrix.teste, 'principal') || endsWith(matrix.teste, 'ar') || matrix.teste == 'lista' || matrix.teste == 'video'
+        if: contains(matrix.teste, 'principal') || endsWith(matrix.teste, 'ar') || matrix.teste == 'lista' || matrix.teste == 'video' || matrix.teste == 'muitas'
         timeout-minutes: 9
         continue-on-error: true
         run: |
@@ -80,6 +80,21 @@ jobs:
           swiftc -o /tmp/fazvideo .sonda/video.swift 2>&1 | grep -E 'error' ; /tmp/fazvideo /tmp/video15.mov; ls -l /tmp/video15.mov
           for i in 1 2 3; do perl -e 'alarm 60; exec @ARGV' xcrun simctl addmedia "$UDID" /tmp/video15.mov && break; done; sleep 4; bash .sonda/galeria.sh "$DADOS" 4
           export LIMITE=600; bash .sonda/rodar.sh "Fotos Pesadas" 2 20; bash .sonda/galeria.sh "$DADOS" 6; bash .sonda/mostrar.sh marcadas; sleep 6
+      - name: Muitas - marcar 40 de uma vez
+        if: matrix.teste == 'muitas'
+        timeout-minutes: 20
+        run: |
+          python3 - <<'PY'
+          import glob, os
+          os.makedirs("/tmp/miudas", exist_ok=True); base = sorted(glob.glob(".sonda/base/*.jpg"))
+          for i in range(48):   # 48 fotos diferentes, de 200 a 670 KB (enchimento depois do fim do JPEG)
+              open(f"/tmp/miudas/miuda{i:02d}.jpg", "wb").write(open(base[i % len(base)], "rb").read() + os.urandom(200_000 + i * 10_000))
+          PY
+          date +%T; ls /tmp/miudas/*.jpg | xargs -n 12 perl -e 'alarm 120; exec @ARGV' xcrun simctl addmedia "$UDID" || echo "alguma falhou"; date +%T; sleep 3
+          sqlite3 "$DADOS/Media/PhotoData/Photos.sqlite" "select 'antes: '||count(*)||' fotos, '||sum(ZTRASHEDSTATE)||' apagadas' from ZASSET"
+          export LIMITE=600 LINHAS_MAX=140; bash .sonda/rodar.sh "Fotos Pesadas" 40 20
+          sqlite3 "$DADOS/Media/PhotoData/Photos.sqlite" "select 'depois: '||count(*)||' fotos, '||sum(ZTRASHEDSTATE)||' apagadas' from ZASSET"; bash .sonda/galeria.sh "$DADOS" 64
+          bash .sonda/mostrar.sh marcadas confirma fim; sleep 8
       - name: Cancelar - desistir na confirmacao
         if: matrix.teste == 'cancelar'
         timeout-minutes: 11
