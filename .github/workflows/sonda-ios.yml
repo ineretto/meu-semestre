@@ -35,7 +35,7 @@ jobs:
       matrix:
         os: [macos-26-intel]
         ios: [26]
-        teste: [principal, medir]
+        teste: [instalar]
     name: "${{ matrix.teste }} iOS ${{ matrix.ios }} (${{ matrix.os }})"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
@@ -63,16 +63,17 @@ jobs:
         run: until [ -f /tmp/pacote.ok ]; do sleep 2; done; ls /tmp/pacote/Products; bash .sonda/modelo.sh || bash .sonda/tela.sh A_Editor x 0 0
       - name: Instalar - pelo link no Safari
         if: matrix.teste == 'instalar'
-        timeout-minutes: 9
+        timeout-minutes: 15
         run: |
           until [ -f /tmp/pacote.ok ]; do sleep 2; done
-          export TEST_RUNNER_ENDERECO="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_REF_NAME/fotos-pesadas/Fotos%20Pesadas.shortcut"
+          export TEST_RUNNER_ENDERECO="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_REF_NAME/fotos-pesadas/Fotos%20Pesadas.shortcut" LIMITE=780
+          curl -sSI "$TEST_RUNNER_ENDERECO" | grep -iE '^HTTP|content-type|content-length'
           bash .sonda/tela.sh C_Instalar x 0 0
-          sqlite3 "$DADOS/Library/Shortcuts/Shortcuts.sqlite" "select ZNAME, ZACTIONCOUNT from ZSHORTCUT"; bash .sonda/mostrar.sh C_Instalar
+          sqlite3 "$DADOS/Library/Shortcuts/Shortcuts.sqlite" "select ZNAME, ZACTIONCOUNT from ZSHORTCUT"; bash .sonda/mostrar.sh C_Instalar; sleep 6
       - name: Instalar - rodar o que foi instalado
-        if: matrix.teste == 'instalar'
-        timeout-minutes: 9
-        run: bash .sonda/tela.sh B_Rodar "Fotos Pesadas" 2 14; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh B_Rodar
+        if: matrix.teste == 'instalar' && always()
+        timeout-minutes: 11
+        run: export LIMITE=520; bash .sonda/tela.sh B_Rodar "Fotos Pesadas" 2 20; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh B_Rodar; sleep 6
       - name: Cancelar - desistir na confirmacao
         if: matrix.teste == 'cancelar'
         timeout-minutes: 11
