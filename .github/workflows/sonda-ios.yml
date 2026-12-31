@@ -35,7 +35,7 @@ jobs:
       matrix:
         os: [macos-26-intel]
         ios: [26]
-        teste: [muitas]
+        teste: [video]
     name: "${{ matrix.teste }} iOS ${{ matrix.ios }} (${{ matrix.os }})"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
@@ -77,7 +77,8 @@ jobs:
         if: matrix.teste == 'video'
         timeout-minutes: 14
         run: |
-          swiftc -o /tmp/fazvideo .sonda/video.swift 2>&1 | grep -E 'error' ; /tmp/fazvideo /tmp/video15.mov; ls -l /tmp/video15.mov
+          swiftc -o /tmp/fazvideo .sonda/video.swift 2>&1 | tail -5 || true
+          /tmp/fazvideo /tmp/video15.mov || true; ls -l /tmp/video15.mov
           for i in 1 2 3; do perl -e 'alarm 60; exec @ARGV' xcrun simctl addmedia "$UDID" /tmp/video15.mov && break; done; sleep 4; bash .sonda/galeria.sh "$DADOS" 4
           export LIMITE=600; bash .sonda/rodar.sh "Fotos Pesadas" 2 20; bash .sonda/galeria.sh "$DADOS" 6; bash .sonda/mostrar.sh marcadas; sleep 6
       - name: Muitas - marcar 40 de uma vez
