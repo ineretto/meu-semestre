@@ -12,7 +12,7 @@ Tudo acontece dentro do aparelho: nenhuma foto é enviada para lugar nenhum.
 
 ## Usar
 
-1. Abra o app **Atalhos** e toque em **Fotos Pesadas**. Na primeira vez, permita o acesso a **todas** as fotos.
+1. Abra o app **Atalhos** e toque em **Fotos Pesadas**. Na primeira vez, permita o acesso a **todas** as fotos. Com milhares de fotos, a lista pode demorar alguns minutos para abrir: deixe o app aberto e a tela ligada.
 2. Toque nas fotos que quer apagar e depois no **✓**. O texto acima delas diz o tamanho da mais pesada e da mais leve.
 3. O iPhone mostra as fotos marcadas e pergunta mais uma vez antes de apagar. No fim, o atalho diz quantos MB foram.
 
