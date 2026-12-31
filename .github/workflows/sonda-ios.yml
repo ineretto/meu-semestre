@@ -7,8 +7,12 @@ permissions:
   contents: read
 jobs:
   sonda:
-    runs-on: macos-26
-    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [xcode-27, macos-26, macos-26-intel, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Sistema
@@ -50,7 +54,7 @@ jobs:
           echo "UDID=$UDID"
           xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
           xcrun simctl listapps "$UDID" | grep -E 'CFBundleIdentifier' | sort
-          xcrun -sdk iphonesimulator clang -arch arm64 -mios-simulator-version-min=16.0 -fobjc-arc -framework Foundation .sonda/props.m -o props-ios
+          xcrun -sdk iphonesimulator clang -arch $(uname -m) -mios-simulator-version-min=16.0 -fobjc-arc -framework Foundation .sonda/props.m -o props-ios
           xcrun simctl spawn "$UDID" "$PWD/props-ios"
       - name: Assinatura no runner
         run: |
