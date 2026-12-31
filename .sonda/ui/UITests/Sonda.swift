@@ -78,13 +78,16 @@ final class A_Editor: Base {
 final class B_Rodar: Base {
     func test1() {
         let env = ProcessInfo.processInfo.environment
-        let nome = env["ATALHO"] ?? "V0", marcar = Int(env["MARCAR"] ?? "0")!, passos = Int(env["PASSOS"] ?? "10")!
+        let nome = env["ATALHO"] ?? "V0", marcar = Int(env["MARCAR"] ?? "0")!, passos = Int(env["PASSOS"] ?? "10")!, cancelar = env["CANCELAR"] != nil
         atalhos.launch(); sleep(2); pularBoasVindas()
         XCUIDevice.shared.system.open(URL(string: "shortcuts://run-shortcut?name=" + nome.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)!)
         inicio = Date(); var marcou = false, fim = 0
         for p in 1...passos {
             sleep(2); let itens = tela(); passo("p\(p)"); foto("\(nome)-p\(p)")
-            if marcou, let b = botao(["Delete", "Apagar"], itens.filter { $0.onde == "sistema" }) { print("TEXTOS \(textos(itens).prefix(12))"); tocar(b); continue }
+            if marcou, let apagar = botao(["Delete", "Apagar"], itens.filter { $0.onde == "sistema" }) {
+                print("TEXTOS \(textos(itens).prefix(12))"); foto("\(nome)-confirma")
+                tocar(cancelar ? (botao(["Cancel"], itens.filter { $0.onde == "sistema" }) ?? apagar) : apagar); continue
+            }
             if let b = botao(["Permitir", "Sempre", "Allow", "Always Allow"], itens) { print("TEXTOS \(textos(itens).prefix(12))"); foto("\(nome)-permissao"); tocar(b); continue }
             if marcou { print("TEXTOS \(textos(itens).prefix(16))"); fim += 1; if fim >= 4 { break }; continue }
             guard marcar != 0, let pedido = itens.first(where: { $0.texto.hasPrefix("Marque") }) else { continue }

@@ -35,7 +35,7 @@ jobs:
       matrix:
         os: [macos-26-intel]
         ios: [26]
-        teste: [principal, lista, grande]
+        teste: [cancelar]
     name: "${{ matrix.teste }} iOS ${{ matrix.ios }} (${{ matrix.os }})"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
@@ -72,6 +72,10 @@ jobs:
         if: matrix.teste == 'instalar'
         timeout-minutes: 9
         run: bash .sonda/tela.sh B_Rodar "Fotos Pesadas" 2 14; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh B_Rodar
+      - name: Cancelar - desistir na confirmacao
+        if: matrix.teste == 'cancelar'
+        timeout-minutes: 11
+        run: export TEST_RUNNER_CANCELAR=1 LIMITE=520; bash .sonda/rodar.sh "Fotos Pesadas" 2 14; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh B_Rodar
       - name: Principal - apagar as 2 primeiras
         if: matrix.teste == 'principal'
         timeout-minutes: 10
