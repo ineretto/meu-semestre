@@ -2,93 +2,82 @@ name: sonda-ios
 on:
   push:
     branches: ["claude/festive-fermat-6xmpxq"]
-    paths: [".github/workflows/sonda-ios.yml", ".sonda/**"]
+    paths: [".github/workflows/sonda-ios.yml", ".sonda/**", "fotos-pesadas/gerar.py"]
 permissions:
   contents: read
 concurrency: { group: "sonda-${{ github.run_id }}" }
+env: { HOMEBREW_NO_AUTO_UPDATE: "1", HOMEBREW_NO_INSTALL_CLEANUP: "1" }
 jobs:
-  sonda:
+  compilar:
+    runs-on: macos-26-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          brew install xcodegen > /tmp/brew.log 2>&1
+          python3 -m pip install --break-system-packages -q pillow
+          python3 .sonda/imagens.py /tmp/pacote/imagens
+          mkdir -p /tmp/pacote/atalhos && python3 .sonda/atalhos.py /tmp/pacote/atalhos
+          cd .sonda/ui && xcodegen -q
+          xcodebuild build-for-testing -project Sonda.xcodeproj -scheme Sonda -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd ONLY_ACTIVE_ARCH=NO > /tmp/build.log 2>&1 || { grep -E 'error:' /tmp/build.log | head -20; exit 1; }
+          cp -R /tmp/dd/Build/Products /tmp/pacote/Products; ls /tmp/pacote/Products
+          tar -C /tmp -czf /tmp/pacote.tgz pacote
+      - uses: actions/upload-artifact@v4
+        with: { name: pacote, path: /tmp/pacote.tgz, retention-days: 1 }
+  testar:
+    needs: compilar
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: macos-15-intel, ios: 18 }
           - { os: macos-26-intel, ios: 26 }
-          - { os: macos-26, ios: 26 }
           - { os: xcode-27, ios: 27 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 55
-    env: { SAIDA: /tmp/saida, IOS_MAX: "${{ matrix.ios }}", HOMEBREW_NO_AUTO_UPDATE: "1", HOMEBREW_NO_INSTALL_CLEANUP: "1" }
+    timeout-minutes: 45
+    env: { SAIDA: /tmp/saida, IOS_MAX: "${{ matrix.ios }}" }
     steps:
       - uses: actions/checkout@v4
-      - name: Preparar simulador em portugues
+      - uses: actions/download-artifact@v4
+        with: { name: pacote, path: /tmp }
+      - name: Ligar simulador em portugues
         run: |
-          mkdir -p "$SAIDA"
-          (brew install xcodegen > /tmp/brew.log 2>&1; python3 -m pip install --break-system-packages -q pillow numpy > /tmp/pip.log 2>&1; touch /tmp/deps.ok) &
-          xcrun simctl list runtimes; xcodebuild -version
-          python3 - <<'PY' >> "$GITHUB_ENV"
-          import json, os, subprocess
-          d = json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","-j"]))["devices"]
-          v = lambda k: [int(x) for x in k.split("iOS-")[1].split("-")]
-          ks = sorted([k for k in d if "iOS-" in k and v(k)[0] <= int(os.environ.get("IOS_MAX","99")) and any(x["name"].startswith("iPhone") for x in d[k])], key=v)
-          x = [x for x in d[ks[-1]] if x["name"].startswith("iPhone")][0]
-          print("UDID="+x["udid"]); print("APARELHO="+x["name"]+" / "+ks[-1].split(".")[-1])
-          rs = json.loads(subprocess.check_output(["xcrun","simctl","list","runtimes","-j"]))["runtimes"]
-          r = [r for r in rs if r["identifier"] == ks[-1]][0]
-          print("RT="+(r.get("runtimeRoot") or r["bundlePath"]+"/Contents/Resources/RuntimeRoot"))
-          PY
-      - name: Ligar simulador
+          mkdir -p "$SAIDA"; tar -C /tmp -xzf /tmp/pacote.tgz
+          python3 .sonda/escolher.py >> "$GITHUB_ENV"; tail -3 "$GITHUB_ENV"
+          U=$(grep ^UDID= "$GITHUB_ENV" | cut -d= -f2)
+          xcrun simctl boot "$U"; time xcrun simctl bootstatus "$U" -b | tail -2
+      - name: Fotos de teste
+        timeout-minutes: 5
         run: |
-          echo "$APARELHO"
-          (until [ -f /tmp/deps.ok ]; do sleep 1; done; cd .sonda/ui && xcodegen -q && xcodebuild build-for-testing -project Sonda.xcodeproj -scheme Sonda -destination "id=$UDID" -derivedDataPath /tmp/dd > /tmp/build.log 2>&1; echo "build saida=$?" >> /tmp/build.log; touch /tmp/build.ok) &
-          D="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data"
-          python3 - "$D/Library/Preferences/.GlobalPreferences.plist" <<'PY'
-          import os, plistlib, sys
-          p = sys.argv[1]; os.makedirs(os.path.dirname(p), exist_ok=True)
-          d = plistlib.load(open(p,"rb")) if os.path.exists(p) else {}
-          d.update(AppleLanguages=["pt-BR"], AppleLocale="pt_BR"); plistlib.dump(d, open(p,"wb"))
-          PY
-          xcrun simctl boot "$UDID"; time xcrun simctl bootstatus "$UDID" -b | tail -3
-          echo "DADOS=$D" >> "$GITHUB_ENV"
-      - name: Imagens e testes de tela
-        timeout-minutes: 14
-        run: |
-          until [ -f /tmp/deps.ok ]; do sleep 1; done; date +%T
-          python3 .sonda/imagens.py /tmp/imagens; date +%T
-          perl -e 'alarm 150; exec @ARGV' xcrun simctl addmedia "$UDID" /tmp/imagens/*.jpg || echo "addmedia falhou: $?"; date +%T
-          until [ -f /tmp/build.ok ]; do sleep 1; done; grep -E 'error:|build saida' /tmp/build.log | head; date +%T
-          cat > /tmp/tela.sh <<'SH'
-          cd "$GITHUB_WORKSPACE/.sonda/ui"
-          TEST_RUNNER_SAIDA="$SAIDA" TEST_RUNNER_ATALHO="$2" TEST_RUNNER_MARCAR="$3" TEST_RUNNER_PASSOS="$4" xcodebuild test-without-building -project Sonda.xcodeproj -scheme Sonda \
-            -destination "id=$UDID" -derivedDataPath /tmp/dd -only-testing:UITests/$1 2>&1 | grep -E 'Test Case|error:|LINHA|TOCOU|Executed|not be found' | cut -c1-300 | head -60
-          SH
-          bash .sonda/galeria.sh "$DADOS" 25
+          date +%T
+          for f in /tmp/pacote/imagens/*.jpg; do perl -e 'alarm 60; exec @ARGV' xcrun simctl addmedia "$UDID" "$f" || echo "falhou $f: $?"; done
+          date +%T; bash .sonda/galeria.sh "$DADOS" 25
       - name: Tela - criar atalho modelo
-        timeout-minutes: 6
+        timeout-minutes: 8
         continue-on-error: true
-        run: bash /tmp/tela.sh A_Editor x 0 0
+        run: date +%T; bash .sonda/tela.sh A_Editor x 0 0; date +%T
       - name: Injetar atalhos de teste
         continue-on-error: true
         run: |
           xcrun simctl terminate "$UDID" com.apple.shortcuts || true; sleep 1
           DB="$(find "$DADOS" -name 'Shortcuts.sqlite' 2>/dev/null | head -1)"; echo "DB=$DB"
-          sqlite3 "$DB" .schema > "$SAIDA/schema.sql"
-          mkdir -p /tmp/atalhos && python3 .sonda/atalhos.py /tmp/atalhos && python3 .sonda/injetar.py "$DB" /tmp/atalhos
-      - name: Rodar Diag
+          sqlite3 "$DB" .schema > "$SAIDA/schema.sql"; python3 .sonda/injetar.py "$DB" /tmp/pacote/atalhos
+      - name: Diag
+        timeout-minutes: 6
+        continue-on-error: true
+        run: bash .sonda/tela.sh B_Rodar Diag 0 5; echo "--- texto"; xcrun simctl pbpaste "$UDID"
+      - name: Fotos Pesadas - apagar as 2 primeiras
+        timeout-minutes: 7
+        continue-on-error: true
+        run: bash .sonda/tela.sh B_Rodar "Fotos Pesadas" 2 10; bash .sonda/galeria.sh "$DADOS" 25
+      - name: Comparar custo de ler o tamanho
         timeout-minutes: 5
         continue-on-error: true
-        run: |
-          bash /tmp/tela.sh B_Rodar Diag 0 6; echo "--- area de transferencia"; xcrun simctl pbpaste "$UDID"
-      - name: Rodar V1 (nome trocado) e apagar 2
+        run: bash .sonda/tela.sh B_Rodar Comparar 0 5; echo "--- texto"; xcrun simctl pbpaste "$UDID"
+      - name: V0 - lista sem nome trocado
         timeout-minutes: 6
         continue-on-error: true
-        run: |
-          bash /tmp/tela.sh B_Rodar V1 2 10; bash .sonda/galeria.sh "$DADOS" 25
-      - name: Rodar V0 (lista padrao) e apagar 1
-        timeout-minutes: 6
-        continue-on-error: true
-        run: |
-          bash /tmp/tela.sh B_Rodar V0 1 9; bash .sonda/galeria.sh "$DADOS" 25
+        run: bash .sonda/tela.sh B_Rodar V0 1 8; bash .sonda/galeria.sh "$DADOS" 25
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "saida-${{ matrix.os }}", path: /tmp/saida, retention-days: 3 }
+        with: { name: "saida-ios${{ matrix.ios }}", path: /tmp/saida, retention-days: 3 }

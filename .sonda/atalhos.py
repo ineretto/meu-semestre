@@ -40,6 +40,16 @@ def v1(n=30):  # troca o nome da foto pelo tamanho
         acao("format.date", UUID=d2, WFDate=texto(ref(d, "Date Taken")), WFDateFormatStyle="Medium", WFTimeFormatStyle="None"),
         acao("setitemname", UUID=m, WFInput=anexo(item), WFName=texto(ref(s, "File Size"), " · ", ref(d2, "Formatted Date")), WFDontIncludeFileExtension=True)])
     return [todas(f), pesadas(p, ref(f, "Photos"), n)] + laco + [escolher(c, res), acao("deletephotos", photos=anexo(ref(c, "Chosen Item")))]
+def v3(n=30):  # nome trocado só para mostrar; apaga a foto original pela posição na lista
+    f, p, s, d, d2, m, c, k, t, g = [U() for _ in range(10)]
+    item = var("Repeat Item")
+    laco, res = repetir(ref(p, "Files"), [detalhe(s, "File Size", item), detalhe(d, "Date Taken", item),
+        acao("format.date", UUID=d2, WFDate=texto(ref(d, "Date Taken")), WFDateFormatStyle="Medium", WFTimeFormatStyle="None"),
+        acao("setitemname", UUID=m, WFInput=anexo(item), WFName=texto(var("Repeat Index"), "ª · ", ref(s, "File Size"), " · ", ref(d2, "Formatted Date")), WFDontIncludeFileExtension=True)])
+    volta, orig = repetir(ref(c, "Chosen Item"), [acao("getitemname", UUID=k, WFInput=anexo(item)),
+        acao("text.match", UUID=t, WFMatchTextPattern="^[0-9]+", text=texto(ref(k, "Name"))),
+        acao("getitemfromlist", UUID=g, WFInput=anexo(ref(p, "Files")), WFItemSpecifier="Item At Index", WFItemIndex=anexo(ref(t, "Matches")))])
+    return [todas(f), pesadas(p, ref(f, "Photos"), n)] + laco + [escolher(c, res)] + volta + [acao("deletephotos", photos=anexo(orig))]
 def diag(n=14):  # nome e tamanho na ordem encontrada + horários
     f, p, s, k, x, m, h1, t1, h2, t2, r = [U() for _ in range(11)]
     item = var("Repeat Item")
@@ -48,11 +58,22 @@ def diag(n=14):  # nome e tamanho na ordem encontrada + horários
         acao("gettext", UUID=r, WFTextActionText=texto("busca+ordenacao: ", ref(t1, "Formatted Date"), " -> ", ref(t2, "Formatted Date"), "\n", ref(m, "Combined Text"))),
         acao("setclipboard", WFInput=anexo(ref(r, "Text")))]
 
+def comparar():  # quanto custa ler o tamanho por "arquivo" e por "imagem"
+    f, p, a1, b1, a2, b2, a3, b3, s1, s2, r = [U() for _ in range(11)]
+    item = var("Repeat Item")
+    l1, r1 = repetir(ref(p, "Files"), [acao("properties.files", UUID=s1, WFContentItemPropertyName="File Size", WFInput=anexo(item))])
+    l2, r2 = repetir(ref(p, "Files"), [detalhe(s2, "File Size", item)])
+    return [todas(f), pesadas(p, ref(f, "Photos"), 10)] + hora(a1, b1) + l1 + hora(a2, b2) + l2 + hora(a3, b3) + [
+        acao("gettext", UUID=r, WFTextActionText=texto("COMPARAR arquivos: ", ref(b1, "Formatted Date"), " -> ", ref(b2, "Formatted Date"), " | imagens -> ", ref(b3, "Formatted Date"),
+             "\n", r1, "\n---\n", r2)), acao("setclipboard", WFInput=anexo(ref(r, "Text")))]
 def embrulhar(acoes): return {"WFWorkflowClientVersion": "2605.0.5", "WFWorkflowMinimumClientVersion": 900, "WFWorkflowMinimumClientVersionString": "900",
     "WFWorkflowIcon": {"WFWorkflowIconStartColor": 463140863, "WFWorkflowIconGlyphNumber": 59511}, "WFWorkflowImportQuestions": [], "WFWorkflowTypes": [],
     "WFWorkflowInputContentItemClasses": ["WFStringContentItem"], "WFWorkflowOutputContentItemClasses": [], "WFWorkflowHasOutputFallback": False,
     "WFWorkflowHasShortcutInputVariables": False, "WFWorkflowActions": acoes}
-TODOS = {"Diag": diag, "V0": v0, "V1": v1}
+TODOS = {"Diag": diag, "V0": v0, "V1": v1, "V3": v3, "Comparar": comparar}
+sys.path.insert(0, __file__.rsplit("/", 2)[0] + "/fotos-pesadas" if "/" in __file__ else "fotos-pesadas")
+import gerar
+TODOS["Fotos Pesadas"] = lambda: gerar.ACOES
 if __name__ == "__main__":
     for nome, f in TODOS.items():
         with open(f"{sys.argv[1]}/{nome}.plist", "wb") as h: plistlib.dump(embrulhar(f()), h)
