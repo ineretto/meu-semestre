@@ -35,7 +35,7 @@ jobs:
       matrix:
         os: [macos-26-intel]
         ios: [26]
-        teste: [perfil, relogio, relogioimg]
+        teste: [principal, medir]
     name: "${{ matrix.teste }} iOS ${{ matrix.ios }} (${{ matrix.os }})"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
@@ -80,7 +80,7 @@ jobs:
       - name: Principal - apagar as 2 primeiras
         if: matrix.teste == 'principal'
         timeout-minutes: 10
-        run: bash .sonda/rodar.sh "Fotos Pesadas" 2 14; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh B_Rodar
+        run: bash .sonda/rodar.sh "Fotos Pesadas" 2 14; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh marcadas p1; sleep 6
       - name: Lista - variante com nome e tamanho
         if: matrix.teste == 'lista'
         timeout-minutes: 9
@@ -89,21 +89,21 @@ jobs:
         if: matrix.teste == 'lista'
         timeout-minutes: 8
         run: bash .sonda/rodar.sh "Fotos Pesadas" -1 9; bash .sonda/galeria.sh "$DADOS" 5; bash .sonda/mostrar.sh Pesadas
-      - name: Grande - semear 3000 fotos
-        if: matrix.teste == 'perfil' || startsWith(matrix.teste, 'relogio')
+      - name: Medir - semear 1000 fotos
+        if: matrix.teste == 'medir'
         timeout-minutes: 17
         continue-on-error: true
-        run: LIMITE=900 bash .sonda/tela.sh D_Semear x 0 3000; sqlite3 "$DADOS/Media/PhotoData/Photos.sqlite" "select count(*) from ZASSET"
-      - name: Perfil - onde o tempo vai
-        if: matrix.teste == 'perfil'
-        timeout-minutes: 16
-        run: |
-          bash .sonda/perfil.sh & S=$!; export LIMITE=840; bash .sonda/rodar.sh "Fotos Pesadas" 1 230; kill $S
-          cat /tmp/perfil.log; python3 .sonda/pilhas.py /tmp/amostra1.txt /tmp/amostra2.txt /tmp/amostra3.txt; bash .sonda/galeria.sh "$DADOS" 5
-      - name: Relogio
-        if: startsWith(matrix.teste, 'relogio')
-        timeout-minutes: 16
-        run: export LIMITE=840; bash .sonda/rodar.sh "${{ matrix.teste == 'relogio' && 'Relogio' || 'RelogioImg' }}" 0 230
+        run: LIMITE=900 bash .sonda/tela.sh D_Semear x 0 1000; sqlite3 "$DADOS/Media/PhotoData/Photos.sqlite" "select count(*) from ZASSET"; sleep 4
+      - name: Medir - filtrar imagens
+        if: matrix.teste == 'medir'
+        timeout-minutes: 11
+        continue-on-error: true
+        run: LIMITE=600 LINHAS_MAX=12 bash .sonda/rodar.sh RelogioImg 0 150; sleep 6
+      - name: Medir - filtrar arquivos
+        if: matrix.teste == 'medir'
+        timeout-minutes: 11
+        continue-on-error: true
+        run: LIMITE=600 LINHAS_MAX=12 bash .sonda/rodar.sh Relogio 0 150; sleep 6
       - name: Telas do comeco, se algo falhou
         if: failure()
         run: grep -E 'error:|LINHA|TOCOU|BOTOES|AVISO|BLOCOS|PASSO|Test Case' /tmp/tela.log | cut -c1-500 | head -60; bash .sonda/mostrar.sh modelo A_Editor B_Rodar

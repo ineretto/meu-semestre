@@ -4,8 +4,8 @@
 Uso: python3 gerar.py [saida.shortcut]
 O arquivo gerado ainda precisa ser assinado para o iPhone aceitar a importação.
 
-Por que "Filtrar Arquivos" e não só "Buscar Fotos": no iOS, "Buscar Fotos" não
-ordena por tamanho do arquivo; "Filtrar Arquivos" ordena, e aceita fotos.
+Por que "Filtrar Imagens" e não só "Buscar Fotos": no iOS, "Buscar Fotos" não
+ordena por tamanho do arquivo; "Filtrar Imagens" ordena, e aceita fotos.
 """
 import plistlib
 import sys
@@ -53,7 +53,7 @@ ACOES = [
         "comment",
         WFCommentActionText=(
             "Fotos Pesadas: mostra as fotos que mais ocupam espaço e apaga só as que você marcar.\n"
-            "Para ver mais ou menos fotos, mude o limite na ação Filtrar Arquivos."
+            "Para ver mais ou menos fotos, mude o limite na ação Filtrar Imagens."
         ),
     ),
     # 1. Todas as fotos (sem vídeos)
@@ -81,7 +81,7 @@ ACOES = [
     ),
     # 2. As mais pesadas primeiro
     acao(
-        "filter.files",
+        "filter.images",
         UUID=PESADAS,
         WFContentItemInputParameter=anexo(saida(FOTOS, "Fotos")),
         WFContentItemSortProperty="File Size",
@@ -90,15 +90,15 @@ ACOES = [
         WFContentItemLimitNumber=float(QUANTAS),
     ),
     # 3. Tamanho da primeira e da última, para o texto acima das fotos
-    acao("getitemfromlist", UUID=MAIOR, WFInput=anexo(saida(PESADAS, "Arquivos")), WFItemSpecifier="First Item"),
+    acao("getitemfromlist", UUID=MAIOR, WFInput=anexo(saida(PESADAS, "Imagens")), WFItemSpecifier="First Item"),
     acao("properties.files", UUID=TAMANHO_MAIOR, WFContentItemPropertyName="File Size", WFInput=anexo(saida(MAIOR, "Item da Lista"))),
-    acao("getitemfromlist", UUID=MENOR, WFInput=anexo(saida(PESADAS, "Arquivos")), WFItemSpecifier="Last Item"),
+    acao("getitemfromlist", UUID=MENOR, WFInput=anexo(saida(PESADAS, "Imagens")), WFItemSpecifier="Last Item"),
     acao("properties.files", UUID=TAMANHO_MENOR, WFContentItemPropertyName="File Size", WFInput=anexo(saida(MENOR, "Item da Lista"))),
     # 4. Você marca
     acao(
         "choosefromlist",
         UUID=ESCOLHIDAS,
-        WFInput=anexo(saida(PESADAS, "Arquivos")),
+        WFInput=anexo(saida(PESADAS, "Imagens")),
         WFChooseFromListActionPrompt=texto(
             "Marque as que quer apagar (de ",
             saida(TAMANHO_MAIOR, "Tamanho do Arquivo"),
