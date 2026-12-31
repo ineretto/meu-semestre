@@ -29,6 +29,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: pacote, path: /tmp/pacote.tgz, retention-days: 1 }
   testar:
+    needs: compilar
     strategy:
       fail-fast: false
       matrix:
