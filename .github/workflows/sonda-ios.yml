@@ -5,7 +5,7 @@ on:
     paths: [".github/workflows/sonda-ios.yml", ".sonda/**"]
 permissions:
   contents: read
-concurrency: { group: sonda-ios, cancel-in-progress: true }
+concurrency: { group: "sonda-${{ github.run_id }}" }
 jobs:
   sonda:
     strategy:
