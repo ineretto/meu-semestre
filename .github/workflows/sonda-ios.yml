@@ -5,53 +5,61 @@ on:
     paths: [".github/workflows/sonda-ios.yml", ".sonda/**", "fotos-pesadas/gerar.py"]
 permissions:
   contents: read
+  actions: read
 concurrency: { group: "sonda-${{ github.run_id }}" }
-env: { HOMEBREW_NO_AUTO_UPDATE: "1", HOMEBREW_NO_INSTALL_CLEANUP: "1" }
 jobs:
   compilar:
     runs-on: macos-26-intel
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          brew install xcodegen > /tmp/brew.log 2>&1
-          python3 -m pip install --break-system-packages -q pillow
-          python3 .sonda/imagens.py /tmp/pacote/imagens
-          mkdir -p /tmp/pacote/atalhos && python3 .sonda/atalhos.py /tmp/pacote/atalhos
-          cd .sonda/ui && xcodegen -q
-          xcodebuild build-for-testing -project Sonda.xcodeproj -scheme Sonda -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd ONLY_ACTIVE_ARCH=NO > /tmp/build.log 2>&1 || { grep -E 'error:' /tmp/build.log | head -20; exit 1; }
-          cp -R /tmp/dd/Build/Products /tmp/pacote/Products; ls /tmp/pacote/Products
-          tar -C /tmp -czf /tmp/pacote.tgz pacote
+      - id: guardado
+        uses: actions/cache@v4
+        with: { path: /tmp/pacote/Products, key: "ui-${{ hashFiles('.sonda/ui/**') }}" }
+      - name: Baixar xcodegen
+        if: steps.guardado.outputs.cache-hit != 'true'
+        run: curl -sSLo /tmp/xg.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.45.4/xcodegen.zip && unzip -oq /tmp/xg.zip -d /tmp/xg && /tmp/xg/xcodegen/bin/xcodegen --version
+      - name: Compilar testes de tela
+        if: steps.guardado.outputs.cache-hit != 'true'
+        run: |
+          cd .sonda/ui && /tmp/xg/xcodegen/bin/xcodegen -q
+          time xcodebuild build-for-testing -project Sonda.xcodeproj -scheme Sonda -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd ONLY_ACTIVE_ARCH=NO > /tmp/build.log 2>&1 || { grep -E 'error:' /tmp/build.log | head -20; tail -5 /tmp/build.log; exit 1; }
+          mkdir -p /tmp/pacote && cp -R /tmp/dd/Build/Products /tmp/pacote/Products; ls /tmp/pacote/Products
+      - run: tar -C /tmp/pacote -czf /tmp/pacote.tgz Products
       - uses: actions/upload-artifact@v4
         with: { name: pacote, path: /tmp/pacote.tgz, retention-days: 1 }
   testar:
-    needs: compilar
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: macos-15-intel, ios: 18 }
           - { os: macos-26-intel, ios: 26 }
+          - { os: macos-15, ios: 26 }
           - { os: xcode-27, ios: 27 }
+    name: "testar iOS ${{ matrix.ios }} (${{ matrix.os }})"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    env: { SAIDA: /tmp/saida, IOS_MAX: "${{ matrix.ios }}" }
+    env: { SAIDA: /tmp/saida, IOS_MAX: "${{ matrix.ios }}", GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: pacote, path: /tmp }
       - name: Ligar simulador em portugues
+        timeout-minutes: 15
         run: |
-          mkdir -p "$SAIDA"; tar -C /tmp -xzf /tmp/pacote.tgz
+          mkdir -p "$SAIDA"
           python3 .sonda/escolher.py >> "$GITHUB_ENV"; tail -3 "$GITHUB_ENV"
           U=$(grep ^UDID= "$GITHUB_ENV" | cut -d= -f2)
           xcrun simctl boot "$U"; time xcrun simctl bootstatus "$U" -b | tail -2
       - name: Fotos de teste
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: |
-          date +%T
+          python3 -m venv /tmp/v && /tmp/v/bin/pip install -q pillow; date +%T
+          /tmp/v/bin/python .sonda/imagens.py /tmp/pacote/imagens; mkdir -p /tmp/pacote/atalhos; python3 .sonda/atalhos.py /tmp/pacote/atalhos; date +%T
           for f in /tmp/pacote/imagens/*.jpg; do perl -e 'alarm 60; exec @ARGV' xcrun simctl addmedia "$UDID" "$f" || echo "falhou $f: $?"; done
           date +%T; bash .sonda/galeria.sh "$DADOS" 25
+      - name: Esperar testes compilados
+        timeout-minutes: 12
+        run: until gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n pacote -D /tmp 2>/tmp/gh.err; do sleep 10; done; tar -C /tmp/pacote -xzf /tmp/pacote.tgz; ls /tmp/pacote/Products
       - name: Tela - criar atalho modelo
         timeout-minutes: 8
         continue-on-error: true
@@ -63,21 +71,21 @@ jobs:
           DB="$(find "$DADOS" -name 'Shortcuts.sqlite' 2>/dev/null | head -1)"; echo "DB=$DB"
           sqlite3 "$DB" .schema > "$SAIDA/schema.sql"; python3 .sonda/injetar.py "$DB" /tmp/pacote/atalhos
       - name: Diag
-        timeout-minutes: 6
+        timeout-minutes: 7
         continue-on-error: true
         run: bash .sonda/tela.sh B_Rodar Diag 0 5; echo "--- texto"; xcrun simctl pbpaste "$UDID"
       - name: Fotos Pesadas - apagar as 2 primeiras
-        timeout-minutes: 7
+        timeout-minutes: 8
         continue-on-error: true
         run: bash .sonda/tela.sh B_Rodar "Fotos Pesadas" 2 10; bash .sonda/galeria.sh "$DADOS" 25
       - name: Comparar custo de ler o tamanho
-        timeout-minutes: 5
+        timeout-minutes: 6
         continue-on-error: true
         run: bash .sonda/tela.sh B_Rodar Comparar 0 5; echo "--- texto"; xcrun simctl pbpaste "$UDID"
       - name: V0 - lista sem nome trocado
-        timeout-minutes: 6
+        timeout-minutes: 7
         continue-on-error: true
         run: bash .sonda/tela.sh B_Rodar V0 1 8; bash .sonda/galeria.sh "$DADOS" 25
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "saida-ios${{ matrix.ios }}", path: /tmp/saida, retention-days: 3 }
+        with: { name: "saida-ios${{ matrix.ios }}-${{ matrix.os }}", path: /tmp/saida, retention-days: 3 }

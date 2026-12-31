@@ -49,6 +49,20 @@ final class A_Editor: Base {
     }
 }
 
+extension Base {
+    // Qualquer alerta com um botão "Permitir..." que não seja o "Não Permitir".
+    func autorizar() -> XCUIElement? {
+        return botao("Permitir") ?? botao("Sempre")
+    }
+    func botao(_ comeco: String) -> XCUIElement? {
+        for app in [springboard, atalhos] {
+            let q = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", comeco))
+            for i in 0..<min(q.count, 4) { let e = q.element(boundBy: i); if e.exists && e.isHittable { return e } }
+        }
+        return nil
+    }
+}
+
 final class B_Rodar: Base {
     let env = ProcessInfo.processInfo.environment
     let permitir = ["Permitir Acesso Total", "Permitir Acesso a Todas as Fotos", "Permitir Acesso Completo", "Sempre Permitir", "Permitir Sempre", "Permitir"]
@@ -60,10 +74,10 @@ final class B_Rodar: Base {
         var marcou = false
         for p in 1...passos {
             sleep(3); foto("\(nome)-p\(p)")
-            if marcou, let b = achar(["Apagar"], em: springboard, espera: 0.5) ?? achar(["Apagar"], em: atalhos, espera: 0.5) {
-                foto("\(nome)-confirma", springboard); b.tap(); print("TOCOU Apagar"); continue
+            if marcou, let b = botao("Apagar") {
+                foto("\(nome)-confirma", springboard); print("TOCOU \(b.label)"); b.tap(); continue
             }
-            if let b = achar(permitir, em: springboard, espera: 0.5) ?? achar(permitir, em: atalhos, espera: 0.5) {
+            if let b = achar(permitir, em: springboard, espera: 0.5) ?? achar(permitir, em: atalhos, espera: 0.5) ?? autorizar() {
                 foto("\(nome)-permissao", springboard); print("TOCOU \(b.label)"); b.tap(); continue
             }
             if marcar > 0, !marcou, achar(["Marque as fotos que quer apagar"], em: atalhos, espera: 1, contem: true) != nil {
