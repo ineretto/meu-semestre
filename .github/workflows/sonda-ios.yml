@@ -35,8 +35,6 @@ jobs:
         include:
           - { os: macos-15-intel, ios: 18 }
           - { os: macos-26-intel, ios: 26 }
-          - { os: macos-15, ios: 26 }
-          - { os: xcode-27, ios: 27 }
     name: "testar iOS ${{ matrix.ios }} (${{ matrix.os }})"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -50,16 +48,17 @@ jobs:
           python3 .sonda/escolher.py >> "$GITHUB_ENV"; tail -3 "$GITHUB_ENV"
           U=$(grep ^UDID= "$GITHUB_ENV" | cut -d= -f2)
           xcrun simctl boot "$U"; time xcrun simctl bootstatus "$U" -b | tail -2
-      - name: Fotos de teste
-        timeout-minutes: 8
-        run: |
-          python3 -m venv /tmp/v && /tmp/v/bin/pip install -q pillow; date +%T
-          /tmp/v/bin/python .sonda/imagens.py /tmp/pacote/imagens; mkdir -p /tmp/pacote/atalhos; python3 .sonda/atalhos.py /tmp/pacote/atalhos; date +%T
-          for f in /tmp/pacote/imagens/*.jpg; do perl -e 'alarm 60; exec @ARGV' xcrun simctl addmedia "$UDID" "$f" || echo "falhou $f: $?"; done
-          date +%T; bash .sonda/galeria.sh "$DADOS" 25
       - name: Esperar testes compilados
         timeout-minutes: 12
-        run: until gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n pacote -D /tmp 2>/tmp/gh.err; do sleep 10; done; tar -C /tmp/pacote -xzf /tmp/pacote.tgz; ls /tmp/pacote/Products
+        run: until gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n pacote -D /tmp 2>/tmp/gh.err; do sleep 10; done; mkdir -p /tmp/pacote; tar -C /tmp/pacote -xzf /tmp/pacote.tgz; ls /tmp/pacote/Products
+      - name: Fotos de teste
+        timeout-minutes: 6
+        run: |
+          python3 -m venv /tmp/v && /tmp/v/bin/pip install -q pillow
+          /tmp/v/bin/python .sonda/imagens.py /tmp/pacote/imagens; mkdir -p /tmp/pacote/atalhos; python3 .sonda/atalhos.py /tmp/pacote/atalhos; date +%T
+          xcrun simctl install "$UDID" "$(ls -d /tmp/pacote/Products/*iphonesimulator/Host.app | head -1)"; xcrun simctl privacy "$UDID" grant photos br.sonda.Host; date +%T
+          SIMCTL_CHILD_PASTA=/tmp/pacote/imagens perl -e 'alarm 180; exec @ARGV' xcrun simctl launch --console-pty "$UDID" br.sonda.Host | tail -14; date +%T
+          bash .sonda/galeria.sh "$DADOS" 25
       - name: Tela - criar atalho modelo
         timeout-minutes: 8
         continue-on-error: true
@@ -86,6 +85,24 @@ jobs:
         timeout-minutes: 7
         continue-on-error: true
         run: bash .sonda/tela.sh B_Rodar V0 1 8; bash .sonda/galeria.sh "$DADOS" 25
+      - name: Semear 3000 fotos
+        timeout-minutes: 6
+        continue-on-error: true
+        run: |
+          SIMCTL_CHILD_SEMEAR=3000 perl -e 'alarm 300; exec @ARGV' xcrun simctl launch --console-pty "$UDID" br.sonda.Host | tail -4
+          sqlite3 "$DADOS/Media/PhotoData/Photos.sqlite" "select count(*) from ZASSET"
+      - name: Medir com 3000 fotos
+        timeout-minutes: 8
+        continue-on-error: true
+        run: echo vazio | xcrun simctl pbcopy "$UDID"; bash .sonda/tela.sh B_Rodar Diag 0 12; echo "--- texto"; xcrun simctl pbpaste "$UDID" | head -8
+      - name: Instalar pelo Safari (arquivo assinado)
+        if: hashFiles('fotos-pesadas/*.shortcut') != ''
+        timeout-minutes: 8
+        continue-on-error: true
+        run: |
+          export TEST_RUNNER_ENDERECO="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/fotos-pesadas/Fotos%20Pesadas.shortcut"
+          bash .sonda/tela.sh C_Instalar x 0 0
+          sqlite3 "$(find "$DADOS" -name 'Shortcuts.sqlite' | head -1)" "select Z_PK, ZNAME, ZACTIONCOUNT from ZSHORTCUT"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "saida-ios${{ matrix.ios }}-${{ matrix.os }}", path: /tmp/saida, retention-days: 3 }
