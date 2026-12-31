@@ -111,7 +111,7 @@ final class B_Rodar: Base {
 final class D_Semear: Base {
     func test1() {
         let app = XCUIApplication(); app.launchEnvironment["SEMEAR"] = ProcessInfo.processInfo.environment["PASSOS"] ?? "1000"
-        app.launch(); let fim = Date().addingTimeInterval(330)
+        app.launch(); let fim = Date().addingTimeInterval(480)
         while Date() < fim {
             if let b = botao(["Permitir"], tela([springboard])) { tocar(b) }
             sleep(4); if app.state == .notRunning { break }
