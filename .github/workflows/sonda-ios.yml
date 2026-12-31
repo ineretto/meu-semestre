@@ -58,7 +58,20 @@ jobs:
           date +%T; bash .sonda/galeria.sh "$DADOS" 25
       - name: Criar atalho modelo
         timeout-minutes: 8
+        if: matrix.teste != 'instalar'
         run: until [ -f /tmp/pacote.ok ]; do sleep 2; done; ls /tmp/pacote/Products; bash .sonda/modelo.sh || bash .sonda/tela.sh A_Editor x 0 0
+      - name: Instalar - pelo link no Safari
+        if: matrix.teste == 'instalar'
+        timeout-minutes: 9
+        run: |
+          until [ -f /tmp/pacote.ok ]; do sleep 2; done
+          export TEST_RUNNER_ENDERECO="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_REF_NAME/fotos-pesadas/Fotos%20Pesadas.shortcut"
+          bash .sonda/tela.sh C_Instalar x 0 0
+          sqlite3 "$DADOS/Library/Shortcuts/Shortcuts.sqlite" "select ZNAME, ZACTIONCOUNT from ZSHORTCUT"; bash .sonda/mostrar.sh C_Instalar
+      - name: Instalar - rodar o que foi instalado
+        if: matrix.teste == 'instalar'
+        timeout-minutes: 9
+        run: bash .sonda/tela.sh B_Rodar "Fotos Pesadas" 2 14; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh B_Rodar
       - name: Principal - apagar as 2 primeiras
         if: matrix.teste == 'principal'
         timeout-minutes: 10
