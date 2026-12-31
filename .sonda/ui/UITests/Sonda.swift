@@ -42,33 +42,39 @@ class Base: XCTestCase {
 
 final class A_Editor: Base {
     func test1() {
-        atalhos.launch(); sleep(4); foto("abre")
+        atalhos.launch(); sleep(5); foto("abre")
         pularBoasVindas(); foto("inicio")
         XCUIDevice.shared.system.open(URL(string: "shortcuts://create-shortcut")!)
-        sleep(4); foto("novo")
-        let campo = atalhos.searchFields.firstMatch
-        if campo.waitForExistence(timeout: 5) {
-            campo.tap(); sleep(1); campo.typeText("fotos"); sleep(2); foto("busca")
-            if let a = achar(["Buscar Fotos", "Encontrar Fotos", "Find Photos"], em: atalhos) {
-                a.tap(); sleep(2); foto("acao")
-            }
-        }
-        if let o = achar(["Ordenar por", "Sort by"], em: atalhos, contem: true) { o.tap(); sleep(2); foto("ordenar") }
+        sleep(6); foto("novo")
     }
 }
 
 final class B_Rodar: Base {
+    let env = ProcessInfo.processInfo.environment
+    let permitir = ["Permitir Acesso Total", "Permitir Acesso a Todas as Fotos", "Permitir Acesso Completo", "Sempre Permitir", "Permitir Sempre", "Permitir"]
+
     func test1() {
-        let nome = ProcessInfo.processInfo.environment["ATALHO"] ?? "Fotos Pesadas"
-        atalhos.launch(); sleep(3); pularBoasVindas(); foto("biblioteca")
-        let q = nome.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
-        XCUIDevice.shared.system.open(URL(string: "shortcuts://run-shortcut?name=\(q)")!)
-        for i in 0..<8 {
-            sleep(3); foto("rodando\(i)")
-            if let b = achar(["Permitir Acesso Total", "Permitir Acesso a Todas as Fotos", "Permitir Sempre", "Sempre Permitir", "Permitir"], em: springboard, espera: 1)
-                ?? achar(["Permitir Acesso Total", "Permitir Sempre", "Sempre Permitir", "Permitir"], em: atalhos, espera: 1) {
-                foto("permissao\(i)", springboard); b.tap()
+        let nome = env["ATALHO"] ?? "V0", marcar = Int(env["MARCAR"] ?? "0")!, passos = Int(env["PASSOS"] ?? "10")!
+        atalhos.launch(); sleep(2); pularBoasVindas()
+        XCUIDevice.shared.system.open(URL(string: "shortcuts://run-shortcut?name=" + nome.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)!)
+        var marcou = false
+        for p in 1...passos {
+            sleep(3); foto("\(nome)-p\(p)")
+            if marcou, let b = achar(["Apagar"], em: springboard, espera: 0.5) ?? achar(["Apagar"], em: atalhos, espera: 0.5) {
+                foto("\(nome)-confirma", springboard); b.tap(); print("TOCOU Apagar"); continue
+            }
+            if let b = achar(permitir, em: springboard, espera: 0.5) ?? achar(permitir, em: atalhos, espera: 0.5) {
+                foto("\(nome)-permissao", springboard); print("TOCOU \(b.label)"); b.tap(); continue
+            }
+            if marcar > 0, !marcou, achar(["Marque as fotos que quer apagar"], em: atalhos, espera: 1, contem: true) != nil {
+                let linhas = atalhos.cells
+                print("LINHAS \(linhas.count)")
+                for i in 0..<min(linhas.count, 12) { print("LINHA \(i): \(linhas.element(boundBy: i).label) | \(linhas.element(boundBy: i).staticTexts.allElementsBoundByIndex.map(\.label))") }
+                for i in 0..<min(marcar, linhas.count) { linhas.element(boundBy: i).tap() }
+                foto("\(nome)-marcadas"); marcou = true
+                if let ok = achar(["Concluído", "OK", "Pronto", "Continuar", "Selecionar", "Done"], em: atalhos, espera: 2) { print("TOCOU \(ok.label)"); ok.tap() }
             }
         }
+        foto("\(nome)-fim")
     }
 }

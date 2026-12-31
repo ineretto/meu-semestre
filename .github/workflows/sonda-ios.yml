@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [xcode-27, macos-26, macos-26-intel]
+        os: [macos-15-intel, macos-26-intel, macos-26, xcode-27]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env: { SAIDA: /tmp/saida, HOMEBREW_NO_AUTO_UPDATE: "1", HOMEBREW_NO_INSTALL_CLEANUP: "1" }
@@ -45,35 +45,45 @@ jobs:
           PY
           xcrun simctl boot "$UDID"; time xcrun simctl bootstatus "$UDID" -b | tail -3
           echo "DADOS=$D" >> "$GITHUB_ENV"
-      - name: Propriedades de foto no Atalhos (iOS)
+      - name: Imagens e testes de tela
+        timeout-minutes: 8
         run: |
-          xcrun -sdk iphonesimulator clang -arch "$(uname -m)" -mios-simulator-version-min=17.0 -fobjc-arc -framework Foundation .sonda/props.m -o props-ios
-          xcrun simctl spawn "$UDID" "$PWD/props-ios" || true
-          python3 .sonda/textos.py "$RT" || true
-      - name: Assinatura no runner
-        run: |
-          python3 .sonda/v0.py /tmp/v0.shortcut
-          for m in anyone people-who-know-me; do shortcuts sign --mode $m --input /tmp/v0.shortcut --output /tmp/v0-$m.shortcut; echo "assinar $m: saida=$?"; done || true
-          ls -la /tmp/*.shortcut
-      - name: Compilar testes de tela
-        run: |
-          until [ -f /tmp/deps.ok ]; do sleep 1; done; tail -2 /tmp/brew.log /tmp/pip.log
+          python3 .sonda/imagens.py /tmp/img0 >/dev/null 2>&1 || { until [ -f /tmp/deps.ok ]; do sleep 1; done; }
           python3 .sonda/imagens.py /tmp/imagens && xcrun simctl addmedia "$UDID" /tmp/imagens/*.jpg
-          cd .sonda/ui && xcodegen -q && xcodebuild build-for-testing -project Sonda.xcodeproj -scheme Sonda -destination "id=$UDID" -derivedDataPath /tmp/dd -quiet 2>&1 | tail -20
-      - name: Tela - editor
+          until [ -f /tmp/deps.ok ]; do sleep 1; done
+          cd .sonda/ui && xcodegen -q && xcodebuild build-for-testing -project Sonda.xcodeproj -scheme Sonda -destination "id=$UDID" -derivedDataPath /tmp/dd -quiet 2>&1 | grep -E 'error|warning: unre|FAILED' | head -20 || true
+          cat > /tmp/tela.sh <<'SH'
+          cd "$GITHUB_WORKSPACE/.sonda/ui"
+          TEST_RUNNER_SAIDA="$SAIDA" TEST_RUNNER_ATALHO="$2" TEST_RUNNER_MARCAR="$3" TEST_RUNNER_PASSOS="$4" xcodebuild test-without-building -project Sonda.xcodeproj -scheme Sonda \
+            -destination "id=$UDID" -derivedDataPath /tmp/dd -only-testing:UITests/$1 2>&1 | grep -E 'Test Case|error:|LINHA|TOCOU|Executed|not be found' | cut -c1-300 | head -60
+          SH
+          bash .sonda/galeria.sh "$DADOS" 25
+      - name: Tela - criar atalho modelo
+        timeout-minutes: 6
+        continue-on-error: true
+        run: bash /tmp/tela.sh A_Editor x 0 0
+      - name: Injetar atalhos de teste
+        continue-on-error: true
         run: |
-          cd .sonda/ui && TEST_RUNNER_SAIDA="$SAIDA" xcodebuild test-without-building -project Sonda.xcodeproj -scheme Sonda -destination "id=$UDID" -derivedDataPath /tmp/dd -only-testing:UITests/A_Editor 2>&1 | grep -E 'Test Case|error|passed|failed|Executed' | tail -20 || true
-      - name: Banco do Atalhos
+          xcrun simctl terminate "$UDID" com.apple.shortcuts || true; sleep 1
+          DB="$(find "$DADOS" -name 'Shortcuts.sqlite' 2>/dev/null | head -1)"; echo "DB=$DB"
+          sqlite3 "$DB" .schema > "$SAIDA/schema.sql"
+          mkdir -p /tmp/atalhos && python3 .sonda/atalhos.py /tmp/atalhos && python3 .sonda/injetar.py "$DB" /tmp/atalhos
+      - name: Rodar Diag
+        timeout-minutes: 5
+        continue-on-error: true
         run: |
-          xcrun simctl terminate "$UDID" com.apple.shortcuts || true; sleep 2
-          find "$DADOS" -name 'Shortcuts*.sqlite*' 2>/dev/null | tee /tmp/dbs
-          DB="$(grep -E 'sqlite$' /tmp/dbs | head -1)"; echo "DB=$DB" >> "$GITHUB_ENV"
-          sqlite3 "$DB" .schema > "$SAIDA/schema.sql" || true
-          python3 .sonda/injetar.py "$DB" /tmp/v0.shortcut "Fotos Pesadas" || true
-      - name: Tela - rodar
+          bash /tmp/tela.sh B_Rodar Diag 0 6; echo "--- area de transferencia"; xcrun simctl pbpaste "$UDID"
+      - name: Rodar V1 (nome trocado) e apagar 2
+        timeout-minutes: 6
+        continue-on-error: true
         run: |
-          cd .sonda/ui && TEST_RUNNER_SAIDA="$SAIDA" xcodebuild test-without-building -project Sonda.xcodeproj -scheme Sonda -destination "id=$UDID" -derivedDataPath /tmp/dd -only-testing:UITests/B_Rodar 2>&1 | grep -E 'Test Case|error|passed|failed|Executed' | tail -20 || true
-          ls "$SAIDA"
+          bash /tmp/tela.sh B_Rodar V1 2 10; bash .sonda/galeria.sh "$DADOS" 25
+      - name: Rodar V0 (lista padrao) e apagar 1
+        timeout-minutes: 6
+        continue-on-error: true
+        run: |
+          bash /tmp/tela.sh B_Rodar V0 1 9; bash .sonda/galeria.sh "$DADOS" 25
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "saida-${{ matrix.os }}", path: /tmp/saida, retention-days: 3 }
