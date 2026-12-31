@@ -8,7 +8,7 @@ Tudo acontece dentro do aparelho: nenhuma foto é enviada para lugar nenhum.
 
 1. No iPhone, abra este link no **Safari** e toque em **Baixar**:
    <https://raw.githubusercontent.com/ineretto/meu-semestre/claude/festive-fermat-6xmpxq/fotos-pesadas/Fotos%20Pesadas.shortcut>
-2. Toque no arquivo baixado e depois em **Adicionar Atalho**.
+2. Abra o app **Arquivos** → **Explorar** → **Downloads**, toque em **Fotos Pesadas** e depois em **Adicionar Atalho**.
 
 ## Usar
 
