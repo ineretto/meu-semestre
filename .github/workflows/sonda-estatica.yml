@@ -1,0 +1,39 @@
+name: sonda-estatica
+on:
+  push:
+    branches: ["claude/festive-fermat-6xmpxq"]
+    paths: [".github/workflows/sonda-estatica.yml"]
+permissions:
+  contents: read
+jobs:
+  ler:
+    runs-on: macos-26-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assinatura
+        run: |
+          python3 .sonda/v0.py /tmp/v0.shortcut
+          for m in anyone people-who-know-me; do shortcuts sign --mode $m --input /tmp/v0.shortcut --output /tmp/v0-$m.shortcut; echo "assinar $m: saida=$?"; done || true
+          ls -la /tmp/*.shortcut
+      - name: Propriedades de WFPhotoMediaContentItem
+        run: |
+          set +e
+          RT="$(ls -d /Library/Developer/CoreSimulator/Volumes/iOS_*/Library/Developer/CoreSimulator/Profiles/Runtimes/*.simruntime/Contents/Resources/RuntimeRoot | sort | tail -1)"; echo "RT=$RT"
+          CK="$RT/System/Library/PrivateFrameworks/ContentKit.framework/ContentKit"; file "$CK"
+          xcrun otool -arch x86_64 -tvV "$CK" > /tmp/ck.s 2>/dev/null; wc -l /tmp/ck.s
+          grep -nE '^[-+_].*WFPhotoMediaContentItem.*:$' /tmp/ck.s | cut -c1-160 | head -120
+          for f in '+[WFPhotoMediaContentItem propertyBuilders]' '+[WFGenericFileContentItem propertyBuilders]' '+[WFImageContentItem propertyBuilders]'; do
+            echo "##### $f"
+            awk -v f="$f:" '$0==f{p=1;print;next} p&&/:$/&&!/^[0-9a-f]/{exit} p' /tmp/ck.s | grep -oE '(Objc cfstring ref|literal pool for|Objc class ref|Objc selector ref|Objc message): .*' | cut -c1-140 | head -260
+          done
+      - name: Como o tamanho e calculado
+        run: |
+          set +e
+          grep -nE 'fileSize|PHAssetResource|requestImageData|networkAccessAllowed|assetResourcesForAsset' /tmp/ck.s | cut -c1-190 | head -80
+          echo "##### contexto dos blocos de foto que citam tamanho"
+          awk '/^[-+_].*:$/{n=$0} /fileSize|assetResourcesForAsset|requestImageDataAndOrientation|setNetworkAccessAllowed/{print n " <- " $0}' /tmp/ck.s | cut -c1-260 | sort | uniq -c | sort -rn | head -60
+      - name: Nomes em portugues
+        run: |
+          RT="$(ls -d /Library/Developer/CoreSimulator/Volumes/iOS_*/Library/Developer/CoreSimulator/Profiles/Runtimes/*.simruntime/Contents/Resources/RuntimeRoot | sort | tail -1)"
+          python3 .sonda/textos.py "$RT" || true
