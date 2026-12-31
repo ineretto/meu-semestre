@@ -6,7 +6,20 @@ class Base: XCTestCase {
     let saida = ProcessInfo.processInfo.environment["SAIDA"] ?? "/tmp/saida"
     static var n = 0
 
-    override func setUp() { continueAfterFailure = true }
+    // Sem isto, cada consulta espera o app "sossegar", o que nunca acontece enquanto o atalho mostra progresso.
+    static let semEspera: Void = {
+        if let c = NSClassFromString("XCUIApplicationProcess") {
+            for n in ["waitForQuiescenceIncludingAnimationsIdle:", "waitForQuiescenceIncludingAnimationsIdle:isPreEvent:"] {
+                guard let m = class_getInstanceMethod(c, NSSelectorFromString(n)) else { continue }
+                if n.hasSuffix("isPreEvent:") { let b: @convention(block) (AnyObject, Bool, Bool) -> Void = { _, _, _ in }; method_setImplementation(m, imp_implementationWithBlock(b)) }
+                else { let b: @convention(block) (AnyObject, Bool) -> Void = { _, _ in }; method_setImplementation(m, imp_implementationWithBlock(b)) }
+                print("AVISO sem espera: \(n)")
+            }
+        }
+    }()
+    override func setUp() { setvbuf(stdout, nil, _IOLBF, 0); continueAfterFailure = true; _ = Base.semEspera; inicio = Date() }
+    var inicio = Date()
+    func passo(_ t: String) { print("PASSO \(Int(Date().timeIntervalSince(inicio)))s \(t)") }
 
     func foto(_ nome: String, _ app: XCUIApplication? = nil) {
         Base.n += 1
@@ -80,7 +93,7 @@ final class B_Rodar: Base {
         XCUIDevice.shared.system.open(URL(string: "shortcuts://run-shortcut?name=" + nome.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)!)
         var marcou = false, tocouBloco = false
         for p in 1...passos {
-            sleep(3); foto("\(nome)-p\(p)")
+            sleep(3); passo("p\(p)"); foto("\(nome)-p\(p)")
             if marcou, let b = botao("Apagar") { foto("\(nome)-confirma", springboard); print("TOCOU \(b.label)"); b.tap(); continue }
             if let b = autorizar() { foto("\(nome)-permissao", springboard); print("TOCOU \(b.label)"); b.tap(); continue }
             // Se o endereço não achar o atalho, roda tocando no bloco dele na biblioteca.

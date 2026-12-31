@@ -86,4 +86,4 @@ jobs:
           bash .sonda/rodar.sh "Fotos Pesadas" 1 12; bash .sonda/galeria.sh "$DADOS" 5; bash .sonda/mostrar.sh Pesadas
       - name: Telas do comeco, se algo falhou
         if: failure()
-        run: bash .sonda/mostrar.sh modelo A_Editor
+        run: grep -E 'error:|LINHA|TOCOU|BOTOES|AVISO|BLOCOS|PASSO|Test Case' /tmp/tela.log | cut -c1-500 | head -60; bash .sonda/mostrar.sh modelo A_Editor B_Rodar
