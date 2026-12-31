@@ -5,69 +5,75 @@ on:
     paths: [".github/workflows/sonda-ios.yml", ".sonda/**"]
 permissions:
   contents: read
+concurrency: { group: sonda-ios, cancel-in-progress: true }
 jobs:
   sonda:
     strategy:
       fail-fast: false
       matrix:
-        os: [xcode-27, macos-26, macos-26-intel, macos-15-intel]
+        os: [xcode-27, macos-26, macos-26-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 40
+    env: { SAIDA: /tmp/saida, HOMEBREW_NO_AUTO_UPDATE: "1", HOMEBREW_NO_INSTALL_CLEANUP: "1" }
     steps:
       - uses: actions/checkout@v4
-      - name: Sistema
+      - name: Preparar simulador em portugues
         run: |
-          sw_vers; xcodebuild -version; ls /Applications | grep -i xcode
-          xcrun simctl list runtimes
-          xcrun simctl list devices available | head -60
-      - name: Atalhos no simulador
-        run: |
-          set +e
-          xcrun simctl list runtimes -j > rt.json
-          python3 - <<'PY' > rt.txt
-          import json
-          rts=[r for r in json.load(open("rt.json"))["runtimes"] if r.get("isAvailable") and "iOS" in r["name"]]
-          rts.sort(key=lambda r:[int(x) for x in r["version"].split(".")])
-          for r in rts: print(r["version"], r.get("runtimeRoot") or r["bundlePath"]+"/Contents/Resources/RuntimeRoot", sep="\t")
+          mkdir -p "$SAIDA"
+          (brew install xcodegen > /tmp/brew.log 2>&1; python3 -m pip install --break-system-packages -q pillow numpy > /tmp/pip.log 2>&1; touch /tmp/deps.ok) &
+          xcrun simctl list runtimes; xcodebuild -version
+          python3 - <<'PY' >> "$GITHUB_ENV"
+          import json, subprocess
+          d = json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","-j"]))["devices"]
+          v = lambda k: [int(x) for x in k.split("iOS-")[1].split("-")]
+          ks = sorted([k for k in d if "iOS-" in k and any(x["name"].startswith("iPhone") for x in d[k])], key=v)
+          x = [x for x in d[ks[-1]] if x["name"].startswith("iPhone")][0]
+          print("UDID="+x["udid"]); print("APARELHO="+x["name"]+" / "+ks[-1].split(".")[-1])
+          rs = json.loads(subprocess.check_output(["xcrun","simctl","list","runtimes","-j"]))["runtimes"]
+          r = [r for r in rs if r["identifier"] == ks[-1]][0]
+          print("RT="+(r.get("runtimeRoot") or r["bundlePath"]+"/Contents/Resources/RuntimeRoot"))
           PY
-          cat rt.txt
-          RT="$(tail -1 rt.txt | cut -f2)"
-          echo "RT=$RT" >> "$GITHUB_ENV"
-          ls "$RT/Applications"
-          ls "$RT/System/Library/PrivateFrameworks" | grep -Ei 'workflow|contentkit|actionkit|shortcut'
-      - name: Definicoes das acoes
+      - name: Ligar simulador
         run: |
-          set +e
-          python3 .sonda/actions.py "$RT"
-      - name: Propriedades no macOS
+          echo "$APARELHO"
+          D="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data"
+          python3 - "$D/Library/Preferences/.GlobalPreferences.plist" <<'PY'
+          import os, plistlib, sys
+          p = sys.argv[1]; os.makedirs(os.path.dirname(p), exist_ok=True)
+          d = plistlib.load(open(p,"rb")) if os.path.exists(p) else {}
+          d.update(AppleLanguages=["pt-BR"], AppleLocale="pt_BR"); plistlib.dump(d, open(p,"wb"))
+          PY
+          xcrun simctl boot "$UDID"; time xcrun simctl bootstatus "$UDID" -b | tail -3
+          echo "DADOS=$D" >> "$GITHUB_ENV"
+      - name: Propriedades de foto no Atalhos (iOS)
         run: |
-          set +e
-          clang -fobjc-arc -framework Foundation .sonda/props.m -o props-mac && ./props-mac
-      - name: Propriedades no iOS (simulador)
-        run: |
-          set +e
-          UDID=$(xcrun simctl list devices available -j | python3 -c '
-          import json,sys
-          d=json.load(sys.stdin)["devices"]
-          ks=sorted([k for k in d if "iOS" in k and any("iPhone" in x["name"] for x in d[k])], key=lambda k:[int(x) for x in k.split("iOS-")[1].split("-")])
-          print([x["udid"] for x in d[ks[-1]] if "iPhone" in x["name"]][0])')
-          echo "UDID=$UDID"
-          xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl listapps "$UDID" | grep -E 'CFBundleIdentifier' | sort
-          xcrun -sdk iphonesimulator clang -arch $(uname -m) -mios-simulator-version-min=16.0 -fobjc-arc -framework Foundation .sonda/props.m -o props-ios
-          xcrun simctl spawn "$UDID" "$PWD/props-ios"
+          xcrun -sdk iphonesimulator clang -arch "$(uname -m)" -mios-simulator-version-min=17.0 -fobjc-arc -framework Foundation .sonda/props.m -o props-ios
+          xcrun simctl spawn "$UDID" "$PWD/props-ios" || true
+          python3 .sonda/textos.py "$RT" || true
       - name: Assinatura no runner
         run: |
-          set +e
-          python3 - <<'PY'
-          import plistlib
-          wf={"WFWorkflowClientVersion":"2605.0.5","WFWorkflowMinimumClientVersion":900,"WFWorkflowMinimumClientVersionString":"900",
-              "WFWorkflowIcon":{"WFWorkflowIconStartColor":463140863,"WFWorkflowIconGlyphNumber":59511},"WFWorkflowImportQuestions":[],
-              "WFWorkflowTypes":[],"WFWorkflowInputContentItemClasses":["WFStringContentItem"],"WFWorkflowOutputContentItemClasses":[],
-              "WFWorkflowHasOutputFallback":False,"WFWorkflowHasShortcutInputVariables":False,
-              "WFWorkflowActions":[{"WFWorkflowActionIdentifier":"is.workflow.actions.comment","WFWorkflowActionParameters":{"WFCommentActionText":"teste"}}]}
-          open("teste.shortcut","wb").write(plistlib.dumps(wf, fmt=plistlib.FMT_BINARY))
-          PY
-          shortcuts sign --mode anyone --input teste.shortcut --output teste-assinado.shortcut; echo "anyone exit=$?"
-          shortcuts sign --mode people-who-know-me --input teste.shortcut --output teste-assinado2.shortcut; echo "contacts exit=$?"
-          ls -la *.shortcut
+          python3 .sonda/v0.py /tmp/v0.shortcut
+          for m in anyone people-who-know-me; do shortcuts sign --mode $m --input /tmp/v0.shortcut --output /tmp/v0-$m.shortcut; echo "assinar $m: saida=$?"; done || true
+          ls -la /tmp/*.shortcut
+      - name: Compilar testes de tela
+        run: |
+          until [ -f /tmp/deps.ok ]; do sleep 1; done; tail -2 /tmp/brew.log /tmp/pip.log
+          python3 .sonda/imagens.py /tmp/imagens && xcrun simctl addmedia "$UDID" /tmp/imagens/*.jpg
+          cd .sonda/ui && xcodegen -q && xcodebuild build-for-testing -project Sonda.xcodeproj -scheme Sonda -destination "id=$UDID" -derivedDataPath /tmp/dd -quiet 2>&1 | tail -20
+      - name: Tela - editor
+        run: |
+          cd .sonda/ui && TEST_RUNNER_SAIDA="$SAIDA" xcodebuild test-without-building -project Sonda.xcodeproj -scheme Sonda -destination "id=$UDID" -derivedDataPath /tmp/dd -only-testing:UITests/A_Editor 2>&1 | grep -E 'Test Case|error|passed|failed|Executed' | tail -20 || true
+      - name: Banco do Atalhos
+        run: |
+          xcrun simctl terminate "$UDID" com.apple.shortcuts || true; sleep 2
+          find "$DADOS" -name 'Shortcuts*.sqlite*' 2>/dev/null | tee /tmp/dbs
+          DB="$(grep -E 'sqlite$' /tmp/dbs | head -1)"; echo "DB=$DB" >> "$GITHUB_ENV"
+          sqlite3 "$DB" .schema > "$SAIDA/schema.sql" || true
+          python3 .sonda/injetar.py "$DB" /tmp/v0.shortcut "Fotos Pesadas" || true
+      - name: Tela - rodar
+        run: |
+          cd .sonda/ui && TEST_RUNNER_SAIDA="$SAIDA" xcodebuild test-without-building -project Sonda.xcodeproj -scheme Sonda -destination "id=$UDID" -derivedDataPath /tmp/dd -only-testing:UITests/B_Rodar 2>&1 | grep -E 'Test Case|error|passed|failed|Executed' | tail -20 || true
+          ls "$SAIDA"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "saida-${{ matrix.os }}", path: /tmp/saida, retention-days: 3 }

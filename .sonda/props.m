@@ -7,7 +7,7 @@
 static id get(id o, NSString *k) { @try { return [o valueForKey:k]; } @catch (NSException *e) { return nil; } }
 
 int main(int argc, char **argv) { @autoreleasepool {
-  for (NSString *f in @[@"ContentKit", @"WorkflowKit", @"ActionKit", @"ActionKitUI", @"ContentKitUI"]) {
+  for (NSString *f in @[@"ContentKit"]) {
     NSString *p = [NSString stringWithFormat:@"/System/Library/PrivateFrameworks/%@.framework/%@", f, f];
     void *h = dlopen(p.UTF8String, RTLD_NOW);
     printf("dlopen %s -> %s\n", f.UTF8String, h ? "ok" : dlerror());
