@@ -1,0 +1,93 @@
+name: sonda-escala
+on:
+  push:
+    branches: ["claude/festive-fermat-6xmpxq"]
+    paths: [".github/workflows/sonda-escala.yml", ".sonda2/**"]
+permissions:
+  contents: read
+concurrency: { group: "escala-${{ github.run_id }}" }
+jobs:
+  escala:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env: { SAIDA: /tmp/saida, HOMEBREW_NO_AUTO_UPDATE: "1", HOMEBREW_NO_INSTALL_CLEANUP: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar simulador em portugues
+        run: |
+          mkdir -p "$SAIDA"
+          (brew install xcodegen > /tmp/brew.log 2>&1; python3 -m pip install --break-system-packages -q pillow numpy > /tmp/pip.log 2>&1; touch /tmp/deps.ok) &
+          xcrun simctl list runtimes; xcodebuild -version
+          python3 - <<'PY' >> "$GITHUB_ENV"
+          import json, subprocess
+          d = json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","-j"]))["devices"]
+          v = lambda k: [int(x) for x in k.split("iOS-")[1].split("-")]
+          ks = sorted([k for k in d if "iOS-" in k and v(k)[0] <= 18 and any(x["name"].startswith("iPhone") for x in d[k])], key=v)
+          x = [x for x in d[ks[-1]] if x["name"].startswith("iPhone")][0]
+          print("UDID="+x["udid"]); print("APARELHO="+x["name"]+" / "+ks[-1].split(".")[-1])
+          rs = json.loads(subprocess.check_output(["xcrun","simctl","list","runtimes","-j"]))["runtimes"]
+          r = [r for r in rs if r["identifier"] == ks[-1]][0]
+          print("RT="+(r.get("runtimeRoot") or r["bundlePath"]+"/Contents/Resources/RuntimeRoot"))
+          PY
+      - name: Ligar simulador
+        run: |
+          echo "$APARELHO"
+          D="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data"
+          python3 - "$D/Library/Preferences/.GlobalPreferences.plist" <<'PY'
+          import os, plistlib, sys
+          p = sys.argv[1]; os.makedirs(os.path.dirname(p), exist_ok=True)
+          d = plistlib.load(open(p,"rb")) if os.path.exists(p) else {}
+          d.update(AppleLanguages=["pt-BR"], AppleLocale="pt_BR"); plistlib.dump(d, open(p,"wb"))
+          PY
+          xcrun simctl boot "$UDID"; time xcrun simctl bootstatus "$UDID" -b | tail -3
+          echo "DADOS=$D" >> "$GITHUB_ENV"
+      - name: Imagens e testes de tela
+        timeout-minutes: 8
+        run: |
+          python3 .sonda2/imagens.py /tmp/img0 >/dev/null 2>&1 || { until [ -f /tmp/deps.ok ]; do sleep 1; done; }
+          python3 .sonda2/imagens.py /tmp/imagens && xcrun simctl addmedia "$UDID" /tmp/imagens/*.jpg
+          until [ -f /tmp/deps.ok ]; do sleep 1; done
+          cd .sonda2/ui && xcodegen -q && xcodebuild build-for-testing -project Sonda.xcodeproj -scheme Sonda -destination "id=$UDID" -derivedDataPath /tmp/dd -quiet 2>&1 | grep -E 'error|warning: unre|FAILED' | head -20 || true
+          cat > /tmp/tela.sh <<'SH'
+          cd "$GITHUB_WORKSPACE/.sonda2/ui"
+          TEST_RUNNER_SAIDA="$SAIDA" TEST_RUNNER_ATALHO="$2" TEST_RUNNER_MARCAR="$3" TEST_RUNNER_PASSOS="$4" xcodebuild test-without-building -project Sonda.xcodeproj -scheme Sonda \
+            -destination "id=$UDID" -derivedDataPath /tmp/dd -only-testing:UITests/$1 2>&1 | grep -E 'Test Case|error:|LINHA|TOCOU|Executed|not be found' | cut -c1-300 | head -60
+          SH
+          bash .sonda2/galeria.sh "$DADOS" 25
+      - name: Tela - criar atalho modelo
+        timeout-minutes: 6
+        continue-on-error: true
+        run: bash /tmp/tela.sh A_Editor x 0 0
+      - name: Injetar atalhos de teste
+        continue-on-error: true
+        run: |
+          xcrun simctl terminate "$UDID" com.apple.shortcuts || true; sleep 1
+          DB="$(find "$DADOS" -name 'Shortcuts.sqlite' 2>/dev/null | head -1)"; echo "DB=$DB"
+          sqlite3 "$DB" .schema > "$SAIDA/schema.sql"
+          mkdir -p /tmp/atalhos && python3 .sonda2/atalhos.py /tmp/atalhos && python3 .sonda2/injetar.py "$DB" /tmp/atalhos
+      - name: Semear 1000 e medir
+        timeout-minutes: 7
+        continue-on-error: true
+        run: |
+          xcrun simctl privacy "$UDID" grant photos br.sonda.Host
+          SIMCTL_CHILD_SEMEAR=1000 xcrun simctl launch --console-pty "$UDID" br.sonda.Host | tail -8
+          bash /tmp/tela.sh B_Rodar Diag 0 8; echo "--- 1000 fotos"; xcrun simctl pbpaste "$UDID" | head -6
+      - name: Semear mais 4000 e medir
+        timeout-minutes: 12
+        continue-on-error: true
+        run: |
+          SIMCTL_CHILD_SEMEAR=4000 xcrun simctl launch --console-pty "$UDID" br.sonda.Host | tail -4
+          echo vazio | xcrun simctl pbcopy "$UDID"
+          bash /tmp/tela.sh B_Rodar Diag 0 14; echo "--- 5000 fotos"; xcrun simctl pbpaste "$UDID" | head -6
+      - name: Medir memoria e tempo da lista completa
+        timeout-minutes: 6
+        continue-on-error: true
+        run: |
+          bash /tmp/tela.sh B_Rodar V1 1 12
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "escala-${{ matrix.os }}", path: /tmp/saida, retention-days: 3 }
