@@ -20,24 +20,19 @@ jobs:
           r=max(rs,key=lambda r:[int(x) for x in r["version"].split(".")])
           print("RT="+(r.get("runtimeRoot") or r["bundlePath"]+"/Contents/Resources/RuntimeRoot"))
           PY2
-      - name: Desmontar metodos
+      - name: Desmontar metodos (arm64, com nomes)
         run: |
           set +e
-          CK="$RT/System/Library/PrivateFrameworks/ContentKit.framework/ContentKit"
-          xcrun otool -arch x86_64 -tvV "$CK" > /tmp/ck.s 2>/dev/null
-          mostrar() { echo "##### $1"; awk -v f="$1:" '$0==f{p=1;print;next} p&&/:$/&&!/^[0-9a-f]/{exit} p' /tmp/ck.s | cut -f2- | grep -vE '^(push|pop|xor|nop|sub|add)' | cut -c1-170 | head -${2:-70}; }
-          mostrar '-[WFPhotoMediaContentItem getPreferredFileSize:]'
-          mostrar '-[WFPhotoMediaContentItem(ChooseFromList) getListSubtitle:]'
-          mostrar '-[WFPhotoMediaContentItem(ChooseFromList) getListAltText:]'
-          mostrar '-[WFPhotoMediaContentItem(ChooseFromList) getListThumbnail:forSize:]' 90
-          mostrar '-[WFPhotoMediaContentItem preferredAssetResourceForType:]' 140
-          mostrar '-[WFPhotoMediaContentItem fullSizeAssetResourcesInResources:]' 60
-          mostrar '___61-[WFPhotoMediaContentItem fullSizeAssetResourcesInResources:]_block_invoke' 60
-          mostrar '-[WFPhotoMediaContentItem preferredFileType]' 40
-          echo "##### quem chama getPreferredFileSize"
-          awk '/^[-+_].*:$/{n=$0} /getPreferredFileSize|getFileSize/{print n " <- " $0}' /tmp/ck.s | cut -c1-240 | sort -u | head -40
-      - name: Quem ordena
-        run: |
-          set +e
-          WK="$RT/System/Library/PrivateFrameworks/WorkflowKit.framework/WorkflowKit"; AK="$RT/System/Library/PrivateFrameworks/ActionKit.framework/ActionKit"
-          for b in "$WK" "$AK"; do echo "== $b"; xcrun nm -arch x86_64 "$b" 2>/dev/null | grep -iE 'DeletePhotos|FilterPhotos|FindPhotos|PhotoLibrary.*Quer|ContentItemFilter' | cut -c18-200 | sort -u | head -60; done
+          PF="$RT/System/Library/PrivateFrameworks"
+          for b in ContentKit ActionKit WorkflowKit; do xcrun otool -arch arm64 -tvV "$PF/$b.framework/$b" > /tmp/$b.s 2>/dev/null; wc -l /tmp/$b.s; done
+          so() { echo "##### $2"; awk -v f="$2:" '$0==f{p=1;print;next} p&&/:$/&&!/^[0-9a-f]/{exit} p' /tmp/$1.s | grep -oE '(_objc_msgSend\$[A-Za-z0-9_:]+|_OBJC_CLASS_\$_[A-Za-z]+|_get[A-Za-z]+Class|_block_invoke[^ ]*|literal pool for: .*|Objc [a-z ]+ref: .*)' | cut -c1-140 | head -${3:-60}; }
+          so ContentKit '-[WFPhotoMediaContentItem getPreferredFileSize:]'
+          so ContentKit '-[WFPhotoMediaContentItem copyStateToItem:]'
+          so ContentKit '-[WFPhotoMediaContentItem(ChooseFromList) getListSubtitle:]'
+          so ContentKit '-[WFContentItem copyWithName:]'
+          so ContentKit '-[WFContentItem copyWithZone:]'
+          echo "##### metodos de copia/nome em WFContentItem"; grep -E '^-\[WFContentItem .*([Nn]ame|copy).*\]:$' /tmp/ContentKit.s | head -30
+          echo "##### acoes"; for c in SetItemName DeletePhotos ContentItemFilter FilterFiles GetItemName; do grep -hE "^[-+]\[WF[A-Za-z]*$c[A-Za-z]*(\([A-Za-z]+\))? .*\]:$" /tmp/ActionKit.s /tmp/WorkflowKit.s | head -25; done
+          for m in $(grep -hoE '^-\[WFSetItemNameAction [^]]*\]:$' /tmp/ActionKit.s /tmp/WorkflowKit.s | tr ' ' '~'); do n="$(echo "$m" | tr '~' ' ')"; n="${n%:}"; so ActionKit "$n"; so WorkflowKit "$n"; done
+          for m in $(grep -hoE '^(-|___[0-9]+-)\[WFDeletePhotosAction [^]]*\][^:]*:$' /tmp/ActionKit.s | tr ' ' '~'); do n="$(echo "$m" | tr '~' ' ')"; n="${n%:}"; so ActionKit "$n" 50; done
+          echo "##### chaves"; for k in WFContentItemInputParameter WFContentItemSortProperty WFContentItemSortOrder WFContentItemLimitNumber WFDontIncludeFileExtension WFChooseFromListActionSelectMultiple; do printf '%s ' $k; for b in ContentKit ActionKit WorkflowKit; do strings -a "$PF/$b.framework/$b" | grep -cx "$k" | tr '\n' ' '; done; echo; done
