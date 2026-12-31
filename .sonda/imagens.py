@@ -1,15 +1,14 @@
-# Gera JPEGs com tamanhos conhecidos e o número da ordem escrito em cima.
-import os, sys
-import numpy as np
+# Gera JPEGs com tamanho em disco conhecido (N MB) e o número N escrito na foto.
+import io, os, sys
 from PIL import Image, ImageDraw, ImageFont
 out = sys.argv[1]; os.makedirs(out, exist_ok=True)
-rng = np.random.default_rng(1)
-lados = [600, 900, 1300, 1700, 2100, 2500, 2900, 3300, 3700, 4100]
-for i, l in enumerate(lados, 1):
-    base = rng.integers(0, 255, (l*3//4, l, 3), dtype=np.uint8)
-    im = Image.fromarray(base).convert("RGB")
-    d = ImageDraw.Draw(im); s = l//3
-    d.rectangle([l//2-s//2, l*3//8-s//2, l//2+s//2, l*3//8+s//2], fill=((i*25) % 255, 90, 200-(i*15)))
-    d.text((l//2-s//4, l*3//8-s//3), str(i), fill="white", font=ImageFont.load_default(size=s//2))
-    p = os.path.join(out, f"foto{i:02d}.jpg"); im.save(p, quality=90)
-    print(p, round(os.path.getsize(p)/1e6, 2), "MB")
+cores = ["#0f766e", "#b45309", "#1d4ed8", "#be123c", "#4d7c0f", "#7c3aed", "#0369a1", "#a16207", "#15803d", "#9f1239"]
+for n in range(1, 11):
+    im = Image.new("RGB", (1200, 900), cores[n-1]); d = ImageDraw.Draw(im)
+    d.text((600, 430), f"{n} MB", fill="white", font=ImageFont.load_default(size=300), anchor="mm")
+    b = io.BytesIO(); im.save(b, "JPEG", quality=85); b = b.getvalue()
+    falta = n*1_000_000 + 40_000 - len(b); enche = b""
+    while falta > 0:                       # segmentos de comentário: o arquivo cresce e a imagem continua válida
+        t = min(falta, 65_000); enche += b"\xff\xfe" + (t+2).to_bytes(2, "big") + os.urandom(t).replace(b"\xff", b"\x00"); falta -= t + 4
+    with open(f"{out}/foto{n:02d}.jpg", "wb") as f: f.write(b[:2] + enche + b[2:])
+print(sorted((f, os.path.getsize(f"{out}/{f}")) for f in os.listdir(out)))
