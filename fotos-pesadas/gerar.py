@@ -43,8 +43,10 @@ def uid(n):
     return f"F07054E5-ADA5-4000-8000-{n:012d}"
 
 
-FOTOS, PESADAS, LACO, TAMANHO, DATA, DIA, NOMEADA, NOMEADAS, ESCOLHIDAS, SE = (uid(n) for n in range(1, 11))
-ITEM = {"Type": "Variable", "VariableName": "Repeat Item"}
+(
+    FOTOS, PESADAS, MAIOR, TAMANHO_MAIOR, MENOR, TAMANHO_MENOR,
+    ESCOLHIDAS, SE, TAMANHOS, SOMA, EM_MB, TOTAL,
+) = (uid(n) for n in range(1, 13))  # fmt: skip
 
 ACOES = [
     acao(
@@ -87,45 +89,41 @@ ACOES = [
         WFContentItemLimitEnabled=True,
         WFContentItemLimitNumber=float(QUANTAS),
     ),
-    # 3. O nome de cada foto na lista vira "12,4 MB · 3 de mai. de 2024"
-    acao("repeat.each", GroupingIdentifier=LACO, WFControlFlowMode=0, WFInput=anexo(saida(PESADAS, "Arquivos"))),
-    acao("properties.files", UUID=TAMANHO, WFContentItemPropertyName="File Size", WFInput=anexo(ITEM)),
-    acao("properties.images", UUID=DATA, WFContentItemPropertyName="Date Taken", WFInput=anexo(ITEM)),
-    acao(
-        "format.date",
-        UUID=DIA,
-        WFDate=texto(saida(DATA, "Data da Foto")),
-        WFDateFormatStyle="Medium",
-        WFTimeFormatStyle="None",
-    ),
-    acao(
-        "setitemname",
-        UUID=NOMEADA,
-        WFInput=anexo(ITEM),
-        WFName=texto(saida(TAMANHO, "Tamanho do Arquivo"), " · ", saida(DIA, "Data Formatada")),
-        # Não ligar "Não Incluir Extensão do Arquivo": isso exporta a foto como arquivo
-        # solto e ela deixa de poder ser apagada da galeria.
-    ),
-    acao("repeat.each", GroupingIdentifier=LACO, WFControlFlowMode=2, UUID=NOMEADAS),
-    # 4. Você marca, o iPhone confirma e apaga
+    # 3. Tamanho da primeira e da última, para o texto acima das fotos
+    acao("getitemfromlist", UUID=MAIOR, WFInput=anexo(saida(PESADAS, "Arquivos")), WFItemSpecifier="First Item"),
+    acao("properties.files", UUID=TAMANHO_MAIOR, WFContentItemPropertyName="File Size", WFInput=anexo(saida(MAIOR, "Item da Lista"))),
+    acao("getitemfromlist", UUID=MENOR, WFInput=anexo(saida(PESADAS, "Arquivos")), WFItemSpecifier="Last Item"),
+    acao("properties.files", UUID=TAMANHO_MENOR, WFContentItemPropertyName="File Size", WFInput=anexo(saida(MENOR, "Item da Lista"))),
+    # 4. Você marca
     acao(
         "choosefromlist",
         UUID=ESCOLHIDAS,
-        WFInput=anexo(saida(NOMEADAS, "Resultados da Repetição")),
-        WFChooseFromListActionPrompt="Marque as fotos que quer apagar",
+        WFInput=anexo(saida(PESADAS, "Arquivos")),
+        WFChooseFromListActionPrompt=texto(
+            "Marque as que quer apagar. Da mais pesada (",
+            saida(TAMANHO_MAIOR, "Tamanho do Arquivo"),
+            ") à mais leve (",
+            saida(TAMANHO_MENOR, "Tamanho do Arquivo"),
+            ").",
+        ),
         WFChooseFromListActionSelectMultiple=True,
     ),
+    # 5. Se marcou alguma, o iPhone confirma, apaga e o atalho mostra quanto foi
     acao(
-        "conditional",  # só segue se você marcou alguma
+        "conditional",
         GroupingIdentifier=SE,
         WFControlFlowMode=0,
         WFCondition=100,  # "tem algum valor"
         WFInput={"Type": "Variable", "Variable": anexo(saida(ESCOLHIDAS, "Item Escolhido"))},
     ),
+    acao("properties.files", UUID=TAMANHOS, WFContentItemPropertyName="File Size", WFInput=anexo(saida(ESCOLHIDAS, "Item Escolhido"))),
+    acao("statistics", UUID=SOMA, WFStatisticsOperation="Sum", Input=anexo(saida(TAMANHOS, "Tamanho do Arquivo"))),
+    acao("math", UUID=EM_MB, WFInput=anexo(saida(SOMA, "Soma")), WFMathOperation="÷", WFMathOperand=1000000),
+    acao("round", UUID=TOTAL, WFInput=anexo(saida(EM_MB, "Resultado do Cálculo"))),
     acao("deletephotos", photos=anexo(saida(ESCOLHIDAS, "Item Escolhido"))),
     acao(
         "alert",
-        WFAlertActionTitle="Fotos apagadas",
+        WFAlertActionTitle=texto("Fotos apagadas (", saida(TOTAL, "Número Arredondado"), " MB)"),
         WFAlertActionMessage=(
             "Elas ficam 30 dias em Apagados recentemente e o espaço só é liberado quando saem de lá.\n\n"
             "Para liberar agora: app Fotos → Coleções → Utilitários → Apagados recentemente → Selecionar → Apagar tudo."

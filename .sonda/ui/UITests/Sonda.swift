@@ -25,7 +25,6 @@ class Base: XCTestCase {
         Base.n += 1
         let p = "\(saida)/\(type(of: self))-" + String(format: "%02d", Base.n) + "-\(nome)"
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: p + ".png"))
-        try? (app ?? atalhos).debugDescription.write(toFile: p + ".txt", atomically: true, encoding: .utf8)
     }
 
     func achar(_ textos: [String], em app: XCUIApplication, espera: TimeInterval = 4, contem: Bool = false) -> XCUIElement? {
@@ -91,27 +90,30 @@ final class B_Rodar: Base {
         let nome = env["ATALHO"] ?? "V0", marcar = Int(env["MARCAR"] ?? "0")!, passos = Int(env["PASSOS"] ?? "10")!
         atalhos.launch(); sleep(2); pularBoasVindas()
         XCUIDevice.shared.system.open(URL(string: "shortcuts://run-shortcut?name=" + nome.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)!)
-        var marcou = false, tocouBloco = false
+        inicio = Date()
+        var marcou = false, fim = 0
         for p in 1...passos {
-            sleep(3); passo("p\(p)"); foto("\(nome)-p\(p)")
-            if marcou, let b = botao("Apagar") { foto("\(nome)-confirma", springboard); print("TOCOU \(b.label)"); b.tap(); continue }
-            if let b = autorizar() { foto("\(nome)-permissao", springboard); print("TOCOU \(b.label)"); b.tap(); continue }
-            // Se o endereço não achar o atalho, roda tocando no bloco dele na biblioteca.
-            if !tocouBloco, achar(["O arquivo não existe."], em: atalhos, espera: 0.3) != nil {
-                print("AVISO atalho não encontrado pelo nome"); atalhos.buttons["OK"].firstMatch.tap(); sleep(1); tocouBloco = true
-                print("BLOCOS \(atalhos.cells.allElementsBoundByIndex.prefix(8).map { $0.label })")
-                if let b = achar([nome, "Novo Atalho"], em: atalhos, espera: 2, contem: true) { print("TOCOU \(b.label)"); b.tap() }
-                continue
+            sleep(2); passo("p\(p)"); foto("\(nome)-p\(p)")
+            if marcou, let b = botao("Delete") ?? botao("Apagar") { foto("\(nome)-confirma"); print("TOCOU \(b.label)"); b.tap(); continue }
+            if let b = autorizar() ?? botao("Allow") { foto("\(nome)-permissao"); print("TOCOU \(b.label)"); b.tap(); continue }
+            if marcou {
+                print("TEXTOS \(springboard.staticTexts.allElementsBoundByIndex.prefix(14).map { $0.label }.filter { $0.count > 3 })")
+                fim += 1; if fim >= 3 { break }; continue
             }
-            guard marcar != 0, !marcou else { continue }
-            guard let app = [atalhos, springboard].first(where: { achar(["Marque as fotos que quer apagar"], em: $0, espera: 0.5, contem: true) != nil }) else { continue }
-            let q = linhas(app); print("LINHAS \(q.count) em \(app == atalhos ? "Atalhos" : "SpringBoard")")
-            for i in 0..<min(q.count, 12) { let e = q.element(boundBy: i); print("LINHA \(i): \(e.label) | \(e.staticTexts.allElementsBoundByIndex.map(\.label))") }
-            for i in 0..<max(0, min(marcar, q.count)) { q.element(boundBy: i).tap() }
-            foto("\(nome)-marcadas", app); marcou = true; botoes(app)
-            if let ok = achar(["Concluído", "OK", "Pronto", "Continuar", "Selecionar", "Done"], em: app, espera: 2) { print("TOCOU \(ok.label)"); ok.tap() }
+            guard marcar != 0 else { continue }
+            guard let app = [springboard, atalhos].first(where: { achar(["Marque"], em: $0, espera: 0.3, contem: true) != nil }) else { continue }
+            passo("lista na tela"); let q = app.cells, n = q.count
+            print("LINHAS \(n); textos: \(app.staticTexts.allElementsBoundByIndex.prefix(40).map { $0.label }.filter { $0.count > 3 })")
+            let grade = n > 0 && q.element(boundBy: 0).label.isEmpty && app.staticTexts.matching(ehFoto).count == 0
+            for i in 0..<max(0, marcar) {
+                if grade {   // cada "célula" é uma fileira com 5 fotos
+                    q.element(boundBy: i / 5).coordinate(withNormalizedOffset: CGVector(dx: 0.1 + 0.2 * Double(i % 5), dy: 0.5)).tap()
+                } else { let l = linhas(app); if i < l.count { print("LINHA \(i): \(l.element(boundBy: i).label)"); l.element(boundBy: i).tap() } }
+            }
+            foto("\(nome)-marcadas"); marcou = true; botoes(app)
+            if let ok = achar(["OK", "Concluído", "Done", "Pronto"], em: app, espera: 2) { print("TOCOU \(ok.label)"); ok.tap() }
         }
-        foto("\(nome)-fim"); botoes(atalhos)
+        foto("\(nome)-fim"); passo("fim")
     }
 }
 

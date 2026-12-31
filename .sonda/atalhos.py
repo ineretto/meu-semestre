@@ -66,11 +66,20 @@ def comparar():  # quanto custa ler o tamanho por "arquivo" e por "imagem"
     return [todas(f), pesadas(p, ref(f, "Photos"), 10)] + hora(a1, b1) + l1 + hora(a2, b2) + l2 + hora(a3, b3) + [
         acao("gettext", UUID=r, WFTextActionText=texto("COMPARAR arquivos: ", ref(b1, "Formatted Date"), " -> ", ref(b2, "Formatted Date"), " | imagens -> ", ref(b3, "Formatted Date"),
              "\n", r1, "\n---\n", r2)), acao("setclipboard", WFInput=anexo(ref(r, "Text")))]
+def lista(n=30):  # um item de texto no meio: a tela vira lista com nome (tamanho e data)?
+    f, p, s, d, d2, m, c, x = [U() for _ in range(8)]
+    item = var("Repeat Item")
+    laco, res = repetir(ref(p, "Files"), [acao("properties.files", UUID=s, WFContentItemPropertyName="File Size", WFInput=anexo(item)), detalhe(d, "Date Taken", item),
+        acao("format.date", UUID=d2, WFDate=texto(ref(d, "Date Taken")), WFDateFormatStyle="Medium", WFTimeFormatStyle="None"),
+        acao("setitemname", UUID=m, WFInput=anexo(item), WFName=texto(ref(s, "File Size"), " · ", ref(d2, "Formatted Date")))])
+    return [todas(f), pesadas(p, ref(f, "Photos"), n)] + laco + [acao("gettext", UUID=x, WFTextActionText="Da mais pesada para a mais leve"),
+        acao("appendvariable", WFVariableName="Lista", WFInput=anexo(ref(x, "Text"))), acao("appendvariable", WFVariableName="Lista", WFInput=anexo(res)),
+        escolher(c, var("Lista")), acao("deletephotos", photos=anexo(ref(c, "Chosen Item")))]
 def embrulhar(acoes): return {"WFWorkflowClientVersion": "2605.0.5", "WFWorkflowMinimumClientVersion": 900, "WFWorkflowMinimumClientVersionString": "900",
     "WFWorkflowIcon": {"WFWorkflowIconStartColor": 463140863, "WFWorkflowIconGlyphNumber": 59511}, "WFWorkflowImportQuestions": [], "WFWorkflowTypes": [],
     "WFWorkflowInputContentItemClasses": ["WFStringContentItem"], "WFWorkflowOutputContentItemClasses": [], "WFWorkflowHasOutputFallback": False,
     "WFWorkflowHasShortcutInputVariables": False, "WFWorkflowActions": acoes}
-TODOS = {"Diag": diag, "V0": v0, "V1": v1, "V3": v3, "Comparar": comparar}
+TODOS = {"Diag": diag, "V0": v0, "V1": v1, "V3": v3, "Comparar": comparar, "Lista": lista}
 sys.path.insert(0, __file__.rsplit("/", 2)[0] + "/fotos-pesadas" if "/" in __file__ else "fotos-pesadas")
 import gerar
 TODOS["Fotos Pesadas"] = lambda: gerar.ACOES

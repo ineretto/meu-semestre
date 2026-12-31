@@ -35,7 +35,7 @@ jobs:
       matrix:
         os: [macos-26-intel]
         ios: [26]
-        teste: [principal, simples, grande]
+        teste: [principal, lista, grande]
     name: "${{ matrix.teste }} iOS ${{ matrix.ios }} (${{ matrix.os }})"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
@@ -62,17 +62,15 @@ jobs:
       - name: Principal - apagar as 2 primeiras
         if: matrix.teste == 'principal'
         timeout-minutes: 10
-        run: bash .sonda/rodar.sh "Fotos Pesadas" 2 12 --tabelas; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh B_Rodar
-      - name: Simples - nenhuma marcada
-        if: matrix.teste == 'simples'
+        run: bash .sonda/rodar.sh "Fotos Pesadas" 2 14; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh B_Rodar
+      - name: Lista - variante com nome e tamanho
+        if: matrix.teste == 'lista'
+        timeout-minutes: 9
+        run: bash .sonda/rodar.sh Lista 1 12; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh Lista
+      - name: Lista - nenhuma marcada
+        if: matrix.teste == 'lista'
         timeout-minutes: 8
-        run: bash .sonda/rodar.sh "Fotos Pesadas" -1 7; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh Pesadas
-      - name: Simples - medidas e lista sem nome trocado
-        if: matrix.teste == 'simples'
-        timeout-minutes: 14
-        run: |
-          bash .sonda/rodar.sh Comparar 0 5; echo "--- texto"; xcrun simctl pbpaste "$UDID"; echo
-          bash .sonda/rodar.sh V0 1 8; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh V0
+        run: bash .sonda/rodar.sh "Fotos Pesadas" -1 9; bash .sonda/galeria.sh "$DADOS" 5; bash .sonda/mostrar.sh Pesadas
       - name: Grande - semear 3000 fotos
         if: matrix.teste == 'grande'
         timeout-minutes: 8
@@ -82,8 +80,8 @@ jobs:
         if: matrix.teste == 'grande'
         timeout-minutes: 14
         run: |
-          echo vazio | xcrun simctl pbcopy "$UDID"; bash .sonda/rodar.sh Diag 0 12; echo "--- texto"; xcrun simctl pbpaste "$UDID" | head -8; echo; bash .sonda/mostrar.sh Diag-p1
-          bash .sonda/rodar.sh "Fotos Pesadas" 1 12; bash .sonda/galeria.sh "$DADOS" 5; bash .sonda/mostrar.sh Pesadas
+          bash .sonda/rodar.sh "Fotos Pesadas" 1 25; bash .sonda/galeria.sh "$DADOS" 5; bash .sonda/mostrar.sh Pesadas
+          echo vazio | xcrun simctl pbcopy "$UDID"; bash .sonda/rodar.sh Diag 0 9; echo "--- texto"; xcrun simctl pbpaste "$UDID" | head -8; echo
       - name: Telas do comeco, se algo falhou
         if: failure()
         run: grep -E 'error:|LINHA|TOCOU|BOTOES|AVISO|BLOCOS|PASSO|Test Case' /tmp/tela.log | cut -c1-500 | head -60; bash .sonda/mostrar.sh modelo A_Editor B_Rodar
