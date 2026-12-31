@@ -64,7 +64,7 @@ jobs:
       - name: Injetar atalhos de teste
         run: |
           xcrun simctl terminate "$UDID" com.apple.shortcuts || true; sleep 1
-          DB="$(find "$DADOS" -name 'Shortcuts.sqlite' 2>/dev/null | head -1)"; echo "DB=$DB"
+          DB="$DADOS/Library/Shortcuts/Shortcuts.sqlite"
           sqlite3 "$DB" .schema > "$SAIDA/schema.sql"; python3 .sonda/injetar.py "$DB" /tmp/pacote/atalhos
       - name: Principal - apagar as 2 primeiras
         if: matrix.teste == 'principal'
