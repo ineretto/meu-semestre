@@ -54,14 +54,13 @@ jobs:
       - name: Fotos de teste
         timeout-minutes: 6
         run: |
-          python3 -m venv /tmp/v && /tmp/v/bin/pip install -q pillow
-          /tmp/v/bin/python .sonda/imagens.py /tmp/pacote/imagens; mkdir -p /tmp/pacote/atalhos; python3 .sonda/atalhos.py /tmp/pacote/atalhos; date +%T
+          python3 .sonda/imagens.py /tmp/pacote/imagens; mkdir -p /tmp/pacote/atalhos; python3 .sonda/atalhos.py /tmp/pacote/atalhos; date +%T
           xcrun simctl install "$UDID" "$(ls -d /tmp/pacote/Products/*iphonesimulator/Host.app | head -1)"; xcrun simctl privacy "$UDID" grant photos br.sonda.Host; date +%T
           SIMCTL_CHILD_PASTA=/tmp/pacote/imagens perl -e 'alarm 180; exec @ARGV' xcrun simctl launch --console-pty "$UDID" br.sonda.Host | tail -14; date +%T
           bash .sonda/galeria.sh "$DADOS" 25
-      - name: Tela - criar atalho modelo
+      - name: Criar atalho modelo
         timeout-minutes: 8
-        run: date +%T; bash .sonda/tela.sh A_Editor x 0 0; date +%T
+        run: bash .sonda/modelo.sh || bash .sonda/tela.sh A_Editor x 0 0
       - name: Injetar atalhos de teste
         run: |
           xcrun simctl terminate "$UDID" com.apple.shortcuts || true; sleep 1
@@ -70,12 +69,13 @@ jobs:
       - name: Principal - apagar as 2 primeiras
         if: matrix.teste == 'principal'
         timeout-minutes: 9
-        run: bash .sonda/tela.sh B_Rodar "Fotos Pesadas" 2 10; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh B_Rodar
+        run: bash .sonda/tela.sh B_Rodar "Fotos Pesadas" 2 12; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh modelo B_Rodar
       - name: Simples - lista sem nome trocado, medidas
         if: matrix.teste == 'simples'
         timeout-minutes: 14
         run: |
           bash .sonda/tela.sh B_Rodar V0 1 8; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh B_Rodar
+          rm -f "$SAIDA"/B_Rodar*; bash .sonda/tela.sh B_Rodar "Fotos Pesadas" -1 6; bash .sonda/mostrar.sh Pesadas
           bash .sonda/tela.sh B_Rodar Comparar 0 5; echo "--- texto"; xcrun simctl pbpaste "$UDID"
       - name: Grande - semear 3000 fotos
         if: matrix.teste == 'grande'
@@ -91,4 +91,4 @@ jobs:
           bash .sonda/tela.sh B_Rodar "Fotos Pesadas" 1 10; bash .sonda/galeria.sh "$DADOS" 5; bash .sonda/mostrar.sh Pesadas
       - name: Telas do comeco, se algo falhou
         if: failure()
-        run: bash .sonda/mostrar.sh A_Editor B_Rodar
+        run: bash .sonda/mostrar.sh modelo A_Editor

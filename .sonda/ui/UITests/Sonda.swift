@@ -65,8 +65,15 @@ extension Base {
 
 final class B_Rodar: Base {
     let env = ProcessInfo.processInfo.environment
-    let permitir = ["Permitir Acesso Total", "Permitir Acesso a Todas as Fotos", "Permitir Acesso Completo", "Sempre Permitir", "Permitir Sempre", "Permitir"]
+    let ehFoto = NSPredicate(format: "(label CONTAINS 'MB' OR label CONTAINS[c] 'foto0' OR label CONTAINS[c] 'foto1' OR label CONTAINS[c] 'IMG_') AND NOT (label CONTAINS[c] 'Pesadas') AND NOT (label CONTAINS[c] 'Marque')")
 
+    func linhas(_ app: XCUIApplication) -> XCUIElementQuery {
+        for q in [app.cells.matching(ehFoto), app.cells.containing(ehFoto), app.buttons.matching(ehFoto), app.staticTexts.matching(ehFoto)] where q.count > 0 { return q }
+        return app.cells
+    }
+    func botoes(_ app: XCUIApplication) { print("BOTOES \(app.buttons.allElementsBoundByIndex.prefix(25).map { $0.label })") }
+
+    // MARCAR: quantas fotos marcar; -1 confirma sem marcar nenhuma.
     func test1() {
         let nome = env["ATALHO"] ?? "V0", marcar = Int(env["MARCAR"] ?? "0")!, passos = Int(env["PASSOS"] ?? "10")!
         atalhos.launch(); sleep(2); pularBoasVindas()
@@ -74,21 +81,16 @@ final class B_Rodar: Base {
         var marcou = false
         for p in 1...passos {
             sleep(3); foto("\(nome)-p\(p)")
-            if marcou, let b = botao("Apagar") {
-                foto("\(nome)-confirma", springboard); print("TOCOU \(b.label)"); b.tap(); continue
-            }
-            if let b = achar(permitir, em: springboard, espera: 0.5) ?? achar(permitir, em: atalhos, espera: 0.5) ?? autorizar() {
-                foto("\(nome)-permissao", springboard); print("TOCOU \(b.label)"); b.tap(); continue
-            }
-            if marcar > 0, !marcou, achar(["Marque as fotos que quer apagar"], em: atalhos, espera: 1, contem: true) != nil {
-                let linhas = atalhos.cells
-                print("LINHAS \(linhas.count)")
-                for i in 0..<min(linhas.count, 12) { print("LINHA \(i): \(linhas.element(boundBy: i).label) | \(linhas.element(boundBy: i).staticTexts.allElementsBoundByIndex.map(\.label))") }
-                for i in 0..<min(marcar, linhas.count) { linhas.element(boundBy: i).tap() }
-                foto("\(nome)-marcadas"); marcou = true
-                if let ok = achar(["Concluído", "OK", "Pronto", "Continuar", "Selecionar", "Done"], em: atalhos, espera: 2) { print("TOCOU \(ok.label)"); ok.tap() }
-            }
+            if marcou, let b = botao("Apagar") { foto("\(nome)-confirma", springboard); print("TOCOU \(b.label)"); b.tap(); continue }
+            if let b = autorizar() { foto("\(nome)-permissao", springboard); print("TOCOU \(b.label)"); b.tap(); continue }
+            guard marcar != 0, !marcou else { continue }
+            guard let app = [atalhos, springboard].first(where: { achar(["Marque as fotos que quer apagar"], em: $0, espera: 0.5, contem: true) != nil }) else { continue }
+            let q = linhas(app); print("LINHAS \(q.count) em \(app == atalhos ? "Atalhos" : "SpringBoard")")
+            for i in 0..<min(q.count, 12) { let e = q.element(boundBy: i); print("LINHA \(i): \(e.label) | \(e.staticTexts.allElementsBoundByIndex.map(\.label))") }
+            for i in 0..<max(0, min(marcar, q.count)) { q.element(boundBy: i).tap() }
+            foto("\(nome)-marcadas", app); marcou = true; botoes(app)
+            if let ok = achar(["Concluído", "OK", "Pronto", "Continuar", "Selecionar", "Done"], em: app, espera: 2) { print("TOCOU \(ok.label)"); ok.tap() }
         }
-        foto("\(nome)-fim")
+        foto("\(nome)-fim"); botoes(atalhos)
     }
 }

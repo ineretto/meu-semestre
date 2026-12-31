@@ -43,7 +43,7 @@ def uid(n):
     return f"F07054E5-ADA5-4000-8000-{n:012d}"
 
 
-FOTOS, PESADAS, LACO, TAMANHO, DATA, DIA, NOMEADA, NOMEADAS, ESCOLHIDAS = (uid(n) for n in range(1, 10))
+FOTOS, PESADAS, LACO, TAMANHO, DATA, DIA, NOMEADA, NOMEADAS, ESCOLHIDAS, SE = (uid(n) for n in range(1, 11))
 ITEM = {"Type": "Variable", "VariableName": "Repeat Item"}
 
 ACOES = [
@@ -115,14 +115,31 @@ ACOES = [
         WFChooseFromListActionPrompt="Marque as fotos que quer apagar",
         WFChooseFromListActionSelectMultiple=True,
     ),
+    acao(
+        "conditional",  # só segue se você marcou alguma
+        GroupingIdentifier=SE,
+        WFControlFlowMode=0,
+        WFCondition=100,  # "tem algum valor"
+        WFInput={"Type": "Variable", "Variable": anexo(saida(ESCOLHIDAS, "Item Escolhido"))},
+    ),
     acao("deletephotos", photos=anexo(saida(ESCOLHIDAS, "Item Escolhido"))),
+    acao(
+        "alert",
+        WFAlertActionTitle="Fotos apagadas",
+        WFAlertActionMessage=(
+            "Elas ficam 30 dias em Apagados recentemente e o espaço só é liberado quando saem de lá.\n\n"
+            "Para liberar agora: app Fotos → Coleções → Utilitários → Apagados recentemente → Selecionar → Apagar tudo."
+        ),
+        WFAlertActionCancelButtonShown=False,
+    ),
+    acao("conditional", GroupingIdentifier=SE, WFControlFlowMode=2),
 ]
 
 ATALHO = {
     "WFWorkflowClientVersion": "2605.0.5",
     "WFWorkflowMinimumClientVersion": 900,
     "WFWorkflowMinimumClientVersionString": "900",
-    "WFWorkflowIcon": {"WFWorkflowIconStartColor": 463140863, "WFWorkflowIconGlyphNumber": 59511},
+    "WFWorkflowIcon": {"WFWorkflowIconStartColor": 463140863, "WFWorkflowIconGlyphNumber": 59784},
     "WFWorkflowImportQuestions": [],
     "WFWorkflowTypes": [],
     "WFWorkflowInputContentItemClasses": ["WFStringContentItem"],
