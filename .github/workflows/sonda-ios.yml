@@ -44,51 +44,45 @@ jobs:
       - name: Ligar simulador em portugues
         timeout-minutes: 15
         run: |
-          mkdir -p "$SAIDA"
+          mkdir -p "$SAIDA" /tmp/pacote/atalhos; python3 .sonda/imagens.py /tmp/pacote/imagens; python3 .sonda/atalhos.py /tmp/pacote/atalhos
+          nohup bash -c 'until gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n pacote -D /tmp/baixado; do sleep 8; done; tar -C /tmp/pacote -xzf /tmp/baixado/pacote.tgz; touch /tmp/pacote.ok' > /tmp/gh.log 2>&1 &
           python3 .sonda/escolher.py >> "$GITHUB_ENV"; tail -3 "$GITHUB_ENV"
           U=$(grep ^UDID= "$GITHUB_ENV" | cut -d= -f2)
           xcrun simctl boot "$U"; time xcrun simctl bootstatus "$U" -b | tail -2
-      - name: Esperar testes compilados
-        timeout-minutes: 12
-        run: until gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n pacote -D /tmp 2>/tmp/gh.err; do sleep 10; done; mkdir -p /tmp/pacote; tar -C /tmp/pacote -xzf /tmp/pacote.tgz; ls /tmp/pacote/Products
       - name: Fotos de teste
-        timeout-minutes: 6
+        timeout-minutes: 9
+        continue-on-error: true
         run: |
-          python3 .sonda/imagens.py /tmp/pacote/imagens; mkdir -p /tmp/pacote/atalhos; python3 .sonda/atalhos.py /tmp/pacote/atalhos; date +%T
-          xcrun simctl install "$UDID" "$(ls -d /tmp/pacote/Products/*iphonesimulator/Host.app | head -1)"; xcrun simctl privacy "$UDID" grant photos br.sonda.Host; date +%T
-          SIMCTL_CHILD_PASTA=/tmp/pacote/imagens perl -e 'alarm 180; exec @ARGV' xcrun simctl launch --console-pty "$UDID" br.sonda.Host | tail -14; date +%T
-          bash .sonda/galeria.sh "$DADOS" 25
+          date +%T; for f in /tmp/pacote/imagens/*.jpg; do perl -e 'alarm 45; exec @ARGV' xcrun simctl addmedia "$UDID" "$f" || echo "falhou $f: $?"; done
+          date +%T; bash .sonda/galeria.sh "$DADOS" 25
       - name: Criar atalho modelo
         timeout-minutes: 8
-        run: bash .sonda/modelo.sh || bash .sonda/tela.sh A_Editor x 0 0
-      - name: Injetar atalhos de teste
-        run: |
-          xcrun simctl terminate "$UDID" com.apple.shortcuts || true; sleep 1
-          DB="$DADOS/Library/Shortcuts/Shortcuts.sqlite"
-          sqlite3 "$DB" .schema > "$SAIDA/schema.sql"; python3 .sonda/injetar.py "$DB" /tmp/pacote/atalhos
+        run: until [ -f /tmp/pacote.ok ]; do sleep 2; done; ls /tmp/pacote/Products; bash .sonda/modelo.sh || bash .sonda/tela.sh A_Editor x 0 0
       - name: Principal - apagar as 2 primeiras
         if: matrix.teste == 'principal'
-        timeout-minutes: 9
-        run: bash .sonda/tela.sh B_Rodar "Fotos Pesadas" 2 12; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh modelo B_Rodar
-      - name: Simples - lista sem nome trocado, medidas
+        timeout-minutes: 10
+        run: bash .sonda/rodar.sh "Fotos Pesadas" 2 12 --tabelas; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh B_Rodar
+      - name: Simples - nenhuma marcada
+        if: matrix.teste == 'simples'
+        timeout-minutes: 8
+        run: bash .sonda/rodar.sh "Fotos Pesadas" -1 7; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh Pesadas
+      - name: Simples - medidas e lista sem nome trocado
         if: matrix.teste == 'simples'
         timeout-minutes: 14
         run: |
-          bash .sonda/tela.sh B_Rodar V0 1 8; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh B_Rodar
-          rm -f "$SAIDA"/B_Rodar*; bash .sonda/tela.sh B_Rodar "Fotos Pesadas" -1 6; bash .sonda/mostrar.sh Pesadas
-          bash .sonda/tela.sh B_Rodar Comparar 0 5; echo "--- texto"; xcrun simctl pbpaste "$UDID"
+          bash .sonda/rodar.sh Comparar 0 5; echo "--- texto"; xcrun simctl pbpaste "$UDID"; echo
+          bash .sonda/rodar.sh V0 1 8; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh V0
       - name: Grande - semear 3000 fotos
         if: matrix.teste == 'grande'
-        timeout-minutes: 6
-        run: |
-          SIMCTL_CHILD_SEMEAR=3000 perl -e 'alarm 300; exec @ARGV' xcrun simctl launch --console-pty "$UDID" br.sonda.Host | tail -4
-          sqlite3 "$DADOS/Media/PhotoData/Photos.sqlite" "select count(*) from ZASSET"
+        timeout-minutes: 8
+        continue-on-error: true
+        run: bash .sonda/tela.sh D_Semear x 0 3000; sqlite3 "$DADOS/Media/PhotoData/Photos.sqlite" "select count(*) from ZASSET"
       - name: Grande - medir
         if: matrix.teste == 'grande'
-        timeout-minutes: 9
+        timeout-minutes: 14
         run: |
-          echo vazio | xcrun simctl pbcopy "$UDID"; bash .sonda/tela.sh B_Rodar Diag 0 12; echo "--- texto"; xcrun simctl pbpaste "$UDID" | head -8
-          bash .sonda/tela.sh B_Rodar "Fotos Pesadas" 1 10; bash .sonda/galeria.sh "$DADOS" 5; bash .sonda/mostrar.sh Pesadas
+          echo vazio | xcrun simctl pbcopy "$UDID"; bash .sonda/rodar.sh Diag 0 12; echo "--- texto"; xcrun simctl pbpaste "$UDID" | head -8; echo; bash .sonda/mostrar.sh Diag-p1
+          bash .sonda/rodar.sh "Fotos Pesadas" 1 12; bash .sonda/galeria.sh "$DADOS" 5; bash .sonda/mostrar.sh Pesadas
       - name: Telas do comeco, se algo falhou
         if: failure()
         run: bash .sonda/mostrar.sh modelo A_Editor

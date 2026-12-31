@@ -78,11 +78,18 @@ final class B_Rodar: Base {
         let nome = env["ATALHO"] ?? "V0", marcar = Int(env["MARCAR"] ?? "0")!, passos = Int(env["PASSOS"] ?? "10")!
         atalhos.launch(); sleep(2); pularBoasVindas()
         XCUIDevice.shared.system.open(URL(string: "shortcuts://run-shortcut?name=" + nome.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)!)
-        var marcou = false
+        var marcou = false, tocouBloco = false
         for p in 1...passos {
             sleep(3); foto("\(nome)-p\(p)")
             if marcou, let b = botao("Apagar") { foto("\(nome)-confirma", springboard); print("TOCOU \(b.label)"); b.tap(); continue }
             if let b = autorizar() { foto("\(nome)-permissao", springboard); print("TOCOU \(b.label)"); b.tap(); continue }
+            // Se o endereço não achar o atalho, roda tocando no bloco dele na biblioteca.
+            if !tocouBloco, achar(["O arquivo não existe."], em: atalhos, espera: 0.3) != nil {
+                print("AVISO atalho não encontrado pelo nome"); atalhos.buttons["OK"].firstMatch.tap(); sleep(1); tocouBloco = true
+                print("BLOCOS \(atalhos.cells.allElementsBoundByIndex.prefix(8).map { $0.label })")
+                if let b = achar([nome, "Novo Atalho"], em: atalhos, espera: 2, contem: true) { print("TOCOU \(b.label)"); b.tap() }
+                continue
+            }
             guard marcar != 0, !marcou else { continue }
             guard let app = [atalhos, springboard].first(where: { achar(["Marque as fotos que quer apagar"], em: $0, espera: 0.5, contem: true) != nil }) else { continue }
             let q = linhas(app); print("LINHAS \(q.count) em \(app == atalhos ? "Atalhos" : "SpringBoard")")
@@ -92,5 +99,19 @@ final class B_Rodar: Base {
             if let ok = achar(["Concluído", "OK", "Pronto", "Continuar", "Selecionar", "Done"], em: app, espera: 2) { print("TOCOU \(ok.label)"); ok.tap() }
         }
         foto("\(nome)-fim"); botoes(atalhos)
+    }
+}
+
+// Enche a galeria pelo app auxiliar, aceitando o pedido de acesso às fotos.
+final class D_Semear: Base {
+    func test1() {
+        let app = XCUIApplication(); app.launchEnvironment["SEMEAR"] = ProcessInfo.processInfo.environment["PASSOS"] ?? "1000"
+        app.launch(); let fim = Date().addingTimeInterval(330)
+        while Date() < fim {
+            if let b = autorizar() { print("TOCOU \(b.label)"); b.tap() }
+            sleep(4)
+            if app.state == .notRunning || app.staticTexts["FIM"].exists { break }
+        }
+        print("TOCOU nada mais: estado \(app.state.rawValue)")
     }
 }
