@@ -75,11 +75,18 @@ def lista(n=30):  # um item de texto no meio: a tela vira lista com nome (tamanh
     return [todas(f), pesadas(p, ref(f, "Photos"), n)] + laco + [acao("gettext", UUID=x, WFTextActionText="Da mais pesada para a mais leve"),
         acao("appendvariable", WFVariableName="Lista", WFInput=anexo(ref(x, "Text"))), acao("appendvariable", WFVariableName="Lista", WFInput=anexo(res)),
         escolher(c, var("Lista")), acao("deletephotos", photos=anexo(ref(c, "Chosen Item")))]
+def filtrar(tipo, u, r, n): return acao("filter." + tipo, UUID=u, WFContentItemInputParameter=anexo(r), WFContentItemSortProperty="File Size", WFContentItemSortOrder="Biggest First",
+    WFContentItemLimitEnabled=True, WFContentItemLimitNumber=float(n))
+def relogio(tipo):  # quanto demora cada etapa, mostrado num alerta
+    f, p, k, a1, b1, a2, b2, a3, b3 = [U() for _ in range(9)]
+    saida = {"files": "Files", "images": "Images"}[tipo]
+    return hora(a1, b1) + [todas(f), acao("count", UUID=k, Input=anexo(ref(f, "Photos")), WFCountType="Items")] + hora(a2, b2) + [filtrar(tipo, p, ref(f, "Photos"), 50)] + hora(a3, b3) + [
+        acao("alert", WFAlertActionTitle="RELOGIO", WFAlertActionCancelButtonShown=False, WFAlertActionMessage=texto("RELOGIO " + tipo + " fotos ", ref(k, "Count"), " | buscar ", ref(b1, "Formatted Date"), " -> ", ref(b2, "Formatted Date"), " | ordenar -> ", ref(b3, "Formatted Date")))]
 def embrulhar(acoes): return {"WFWorkflowClientVersion": "2605.0.5", "WFWorkflowMinimumClientVersion": 900, "WFWorkflowMinimumClientVersionString": "900",
     "WFWorkflowIcon": {"WFWorkflowIconStartColor": 463140863, "WFWorkflowIconGlyphNumber": 59511}, "WFWorkflowImportQuestions": [], "WFWorkflowTypes": [],
     "WFWorkflowInputContentItemClasses": ["WFStringContentItem"], "WFWorkflowOutputContentItemClasses": [], "WFWorkflowHasOutputFallback": False,
     "WFWorkflowHasShortcutInputVariables": False, "WFWorkflowActions": acoes}
-TODOS = {"Diag": diag, "V0": v0, "V1": v1, "V3": v3, "Comparar": comparar, "Lista": lista}
+TODOS = {"Diag": diag, "V0": v0, "V1": v1, "V3": v3, "Comparar": comparar, "Lista": lista, "Relogio": lambda: relogio("files"), "RelogioImg": lambda: relogio("images")}
 sys.path.insert(0, __file__.rsplit("/", 2)[0] + "/fotos-pesadas" if "/" in __file__ else "fotos-pesadas")
 import gerar
 TODOS["Fotos Pesadas"] = lambda: gerar.ACOES

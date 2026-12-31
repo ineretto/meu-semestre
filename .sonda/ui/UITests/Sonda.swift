@@ -89,6 +89,7 @@ final class B_Rodar: Base {
                 tocar(cancelar ? (botao(["Cancel"], itens.filter { $0.onde == "sistema" }) ?? apagar) : apagar); continue
             }
             if let b = botao(["Permitir", "Sempre", "Allow", "Always Allow"], itens) { print("TEXTOS \(textos(itens).prefix(12))"); foto("\(nome)-permissao"); tocar(b); continue }
+            if let r = itens.first(where: { $0.texto.hasPrefix("RELOGIO ") }) { print("TEXTOS \(r.texto)"); break }
             if marcou { print("TEXTOS \(textos(itens).prefix(16))"); fim += 1; if fim >= 4 { break }; continue }
             guard marcar != 0, let pedido = itens.first(where: { $0.texto.hasPrefix("Marque") }) else { continue }
             passo("lista na tela: \(pedido.texto)"); sleep(1)

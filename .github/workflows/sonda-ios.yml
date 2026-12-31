@@ -35,7 +35,7 @@ jobs:
       matrix:
         os: [macos-26-intel]
         ios: [26]
-        teste: [grande]
+        teste: [perfil, relogio, relogioimg]
     name: "${{ matrix.teste }} iOS ${{ matrix.ios }} (${{ matrix.os }})"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
@@ -51,7 +51,7 @@ jobs:
           U=$(grep ^UDID= "$GITHUB_ENV" | cut -d= -f2)
           xcrun simctl boot "$U"; time xcrun simctl bootstatus "$U" -b | tail -2
       - name: Fotos de teste
-        if: matrix.teste != 'grande'
+        if: contains(matrix.teste, 'principal') || matrix.teste == 'instalar' || matrix.teste == 'cancelar' || matrix.teste == 'lista'
         timeout-minutes: 9
         continue-on-error: true
         run: |
@@ -90,14 +90,20 @@ jobs:
         timeout-minutes: 8
         run: bash .sonda/rodar.sh "Fotos Pesadas" -1 9; bash .sonda/galeria.sh "$DADOS" 5; bash .sonda/mostrar.sh Pesadas
       - name: Grande - semear 3000 fotos
-        if: matrix.teste == 'grande'
+        if: matrix.teste == 'perfil' || startsWith(matrix.teste, 'relogio')
         timeout-minutes: 17
         continue-on-error: true
         run: LIMITE=900 bash .sonda/tela.sh D_Semear x 0 3000; sqlite3 "$DADOS/Media/PhotoData/Photos.sqlite" "select count(*) from ZASSET"
-      - name: Grande - medir
-        if: matrix.teste == 'grande'
-        timeout-minutes: 14
-        run: export LIMITE=700; bash .sonda/rodar.sh "Fotos Pesadas" 1 40; bash .sonda/galeria.sh "$DADOS" 5; bash .sonda/mostrar.sh Pesadas
+      - name: Perfil - onde o tempo vai
+        if: matrix.teste == 'perfil'
+        timeout-minutes: 16
+        run: |
+          bash .sonda/perfil.sh & S=$!; export LIMITE=840; bash .sonda/rodar.sh "Fotos Pesadas" 1 230; kill $S
+          cat /tmp/perfil.log; python3 .sonda/pilhas.py /tmp/amostra1.txt /tmp/amostra2.txt /tmp/amostra3.txt; bash .sonda/galeria.sh "$DADOS" 5
+      - name: Relogio
+        if: startsWith(matrix.teste, 'relogio')
+        timeout-minutes: 16
+        run: export LIMITE=840; bash .sonda/rodar.sh "${{ matrix.teste == 'relogio' && 'Relogio' || 'RelogioImg' }}" 0 230
       - name: Telas do comeco, se algo falhou
         if: failure()
         run: grep -E 'error:|LINHA|TOCOU|BOTOES|AVISO|BLOCOS|PASSO|Test Case' /tmp/tela.log | cut -c1-500 | head -60; bash .sonda/mostrar.sh modelo A_Editor B_Rodar
