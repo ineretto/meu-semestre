@@ -32,12 +32,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: macos-15-intel, ios: 18 }
-          - { os: macos-26-intel, ios: 26 }
-    name: "testar iOS ${{ matrix.ios }} (${{ matrix.os }})"
+        os: [macos-26-intel]
+        ios: [26]
+        teste: [principal, simples, grande]
+    name: "${{ matrix.teste }} iOS ${{ matrix.ios }} (${{ matrix.os }})"
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 35
     env: { SAIDA: /tmp/saida, IOS_MAX: "${{ matrix.ios }}", GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
@@ -61,48 +61,34 @@ jobs:
           bash .sonda/galeria.sh "$DADOS" 25
       - name: Tela - criar atalho modelo
         timeout-minutes: 8
-        continue-on-error: true
         run: date +%T; bash .sonda/tela.sh A_Editor x 0 0; date +%T
       - name: Injetar atalhos de teste
-        continue-on-error: true
         run: |
           xcrun simctl terminate "$UDID" com.apple.shortcuts || true; sleep 1
           DB="$(find "$DADOS" -name 'Shortcuts.sqlite' 2>/dev/null | head -1)"; echo "DB=$DB"
           sqlite3 "$DB" .schema > "$SAIDA/schema.sql"; python3 .sonda/injetar.py "$DB" /tmp/pacote/atalhos
-      - name: Diag
-        timeout-minutes: 7
-        continue-on-error: true
-        run: bash .sonda/tela.sh B_Rodar Diag 0 5; echo "--- texto"; xcrun simctl pbpaste "$UDID"
-      - name: Fotos Pesadas - apagar as 2 primeiras
-        timeout-minutes: 8
-        continue-on-error: true
-        run: bash .sonda/tela.sh B_Rodar "Fotos Pesadas" 2 10; bash .sonda/galeria.sh "$DADOS" 25
-      - name: Comparar custo de ler o tamanho
+      - name: Principal - apagar as 2 primeiras
+        if: matrix.teste == 'principal'
+        timeout-minutes: 9
+        run: bash .sonda/tela.sh B_Rodar "Fotos Pesadas" 2 10; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh B_Rodar
+      - name: Simples - lista sem nome trocado, medidas
+        if: matrix.teste == 'simples'
+        timeout-minutes: 14
+        run: |
+          bash .sonda/tela.sh B_Rodar V0 1 8; bash .sonda/galeria.sh "$DADOS" 25; bash .sonda/mostrar.sh B_Rodar
+          bash .sonda/tela.sh B_Rodar Comparar 0 5; echo "--- texto"; xcrun simctl pbpaste "$UDID"
+      - name: Grande - semear 3000 fotos
+        if: matrix.teste == 'grande'
         timeout-minutes: 6
-        continue-on-error: true
-        run: bash .sonda/tela.sh B_Rodar Comparar 0 5; echo "--- texto"; xcrun simctl pbpaste "$UDID"
-      - name: V0 - lista sem nome trocado
-        timeout-minutes: 7
-        continue-on-error: true
-        run: bash .sonda/tela.sh B_Rodar V0 1 8; bash .sonda/galeria.sh "$DADOS" 25
-      - name: Semear 3000 fotos
-        timeout-minutes: 6
-        continue-on-error: true
         run: |
           SIMCTL_CHILD_SEMEAR=3000 perl -e 'alarm 300; exec @ARGV' xcrun simctl launch --console-pty "$UDID" br.sonda.Host | tail -4
           sqlite3 "$DADOS/Media/PhotoData/Photos.sqlite" "select count(*) from ZASSET"
-      - name: Medir com 3000 fotos
-        timeout-minutes: 8
-        continue-on-error: true
-        run: echo vazio | xcrun simctl pbcopy "$UDID"; bash .sonda/tela.sh B_Rodar Diag 0 12; echo "--- texto"; xcrun simctl pbpaste "$UDID" | head -8
-      - name: Instalar pelo Safari (arquivo assinado)
-        if: hashFiles('fotos-pesadas/*.shortcut') != ''
-        timeout-minutes: 8
-        continue-on-error: true
+      - name: Grande - medir
+        if: matrix.teste == 'grande'
+        timeout-minutes: 9
         run: |
-          export TEST_RUNNER_ENDERECO="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/fotos-pesadas/Fotos%20Pesadas.shortcut"
-          bash .sonda/tela.sh C_Instalar x 0 0
-          sqlite3 "$(find "$DADOS" -name 'Shortcuts.sqlite' | head -1)" "select Z_PK, ZNAME, ZACTIONCOUNT from ZSHORTCUT"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "saida-ios${{ matrix.ios }}-${{ matrix.os }}", path: /tmp/saida, retention-days: 3 }
+          echo vazio | xcrun simctl pbcopy "$UDID"; bash .sonda/tela.sh B_Rodar Diag 0 12; echo "--- texto"; xcrun simctl pbpaste "$UDID" | head -8
+          bash .sonda/tela.sh B_Rodar "Fotos Pesadas" 1 10; bash .sonda/galeria.sh "$DADOS" 5; bash .sonda/mostrar.sh Pesadas
+      - name: Telas do comeco, se algo falhou
+        if: failure()
+        run: bash .sonda/mostrar.sh A_Editor B_Rodar
