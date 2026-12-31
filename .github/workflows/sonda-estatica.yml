@@ -6,33 +6,16 @@ on:
 permissions:
   contents: read
 jobs:
-  ler:
+  compilar:
     runs-on: macos-26-intel
     timeout-minutes: 12
+    env: { HOMEBREW_NO_AUTO_UPDATE: "1", HOMEBREW_NO_INSTALL_CLEANUP: "1" }
     steps:
       - uses: actions/checkout@v4
-      - name: Montar iOS
+      - name: Compilar sem simulador
         run: |
-          xcrun simctl list runtimes
-          python3 - <<'PY2' >> "$GITHUB_ENV"
-          import json, subprocess
-          rs=[r for r in json.loads(subprocess.check_output(["xcrun","simctl","list","runtimes","-j"]))["runtimes"] if r["isAvailable"] and "iOS" in r["name"]]
-          r=max(rs,key=lambda r:[int(x) for x in r["version"].split(".")])
-          print("RT="+(r.get("runtimeRoot") or r["bundlePath"]+"/Contents/Resources/RuntimeRoot"))
-          PY2
-      - name: Desmontar metodos (arm64, com nomes)
-        run: |
-          set +e
-          PF="$RT/System/Library/PrivateFrameworks"
-          for b in ContentKit ActionKit WorkflowKit; do xcrun otool -arch arm64 -tvV "$PF/$b.framework/$b" > /tmp/$b.s 2>/dev/null; wc -l /tmp/$b.s; done
-          so() { echo "##### $2"; awk -v f="$2:" '$0==f{p=1;print;next} p&&/:$/&&!/^[0-9a-f]/{exit} p' /tmp/$1.s | grep -oE '(_objc_msgSend\$[A-Za-z0-9_:]+|_OBJC_CLASS_\$_[A-Za-z]+|_get[A-Za-z]+Class|_block_invoke[^ ]*|literal pool for: .*|Objc [a-z ]+ref: .*)' | cut -c1-140 | head -${3:-60}; }
-          so ContentKit '-[WFPhotoMediaContentItem getPreferredFileSize:]'
-          so ContentKit '-[WFPhotoMediaContentItem copyStateToItem:]'
-          so ContentKit '-[WFPhotoMediaContentItem(ChooseFromList) getListSubtitle:]'
-          so ContentKit '-[WFContentItem copyWithName:]'
-          so ContentKit '-[WFContentItem copyWithZone:]'
-          echo "##### metodos de copia/nome em WFContentItem"; grep -E '^-\[WFContentItem .*([Nn]ame|copy).*\]:$' /tmp/ContentKit.s | head -30
-          echo "##### acoes"; for c in SetItemName DeletePhotos ContentItemFilter FilterFiles GetItemName; do grep -hE "^[-+]\[WF[A-Za-z]*$c[A-Za-z]*(\([A-Za-z]+\))? .*\]:$" /tmp/ActionKit.s /tmp/WorkflowKit.s | head -25; done
-          for m in $(grep -hoE '^-\[WFSetItemNameAction [^]]*\]:$' /tmp/ActionKit.s /tmp/WorkflowKit.s | tr ' ' '~'); do n="$(echo "$m" | tr '~' ' ')"; n="${n%:}"; so ActionKit "$n"; so WorkflowKit "$n"; done
-          for m in $(grep -hoE '^(-|___[0-9]+-)\[WFDeletePhotosAction [^]]*\][^:]*:$' /tmp/ActionKit.s | tr ' ' '~'); do n="$(echo "$m" | tr '~' ' ')"; n="${n%:}"; so ActionKit "$n" 50; done
-          echo "##### chaves"; for k in WFContentItemInputParameter WFContentItemSortProperty WFContentItemSortOrder WFContentItemLimitNumber WFDontIncludeFileExtension WFChooseFromListActionSelectMultiple; do printf '%s ' $k; for b in ContentKit ActionKit WorkflowKit; do strings -a "$PF/$b.framework/$b" | grep -cx "$k" | tr '\n' ' '; done; echo; done
+          date +%T; brew install xcodegen > /tmp/brew.log 2>&1; date +%T
+          cd .sonda/ui && xcodegen -q; date +%T
+          xcodebuild build-for-testing -project Sonda.xcodeproj -scheme Sonda -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd ONLY_ACTIVE_ARCH=NO > /tmp/build.log 2>&1; echo "saida=$?"; date +%T
+          grep -E 'error:|warning:|\*\*' /tmp/build.log | head -20
+          ls /tmp/dd/Build/Products; ls /tmp/dd/Build/Products/*-iphonesimulator; lipo -archs /tmp/dd/Build/Products/Debug-iphonesimulator/UITests-Runner.app/PlugIns/UITests.xctest/UITests
