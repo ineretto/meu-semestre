@@ -11,15 +11,19 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - name: Assinatura
+      - name: Montar iOS
         run: |
-          python3 .sonda/v0.py /tmp/v0.shortcut
-          for m in anyone people-who-know-me; do shortcuts sign --mode $m --input /tmp/v0.shortcut --output /tmp/v0-$m.shortcut; echo "assinar $m: saida=$?"; done || true
-          ls -la /tmp/*.shortcut
+          xcrun simctl list runtimes
+          python3 - <<'PY2' >> "$GITHUB_ENV"
+          import json, subprocess
+          rs=[r for r in json.loads(subprocess.check_output(["xcrun","simctl","list","runtimes","-j"]))["runtimes"] if r["isAvailable"] and "iOS" in r["name"]]
+          r=max(rs,key=lambda r:[int(x) for x in r["version"].split(".")])
+          print("RT="+(r.get("runtimeRoot") or r["bundlePath"]+"/Contents/Resources/RuntimeRoot"))
+          PY2
       - name: Propriedades de WFPhotoMediaContentItem
         run: |
           set +e
-          RT="$(ls -d /Library/Developer/CoreSimulator/Volumes/iOS_*/Library/Developer/CoreSimulator/Profiles/Runtimes/*.simruntime/Contents/Resources/RuntimeRoot | sort | tail -1)"; echo "RT=$RT"
+          echo "RT=$RT"
           CK="$RT/System/Library/PrivateFrameworks/ContentKit.framework/ContentKit"; file "$CK"
           xcrun otool -arch x86_64 -tvV "$CK" > /tmp/ck.s 2>/dev/null; wc -l /tmp/ck.s
           grep -nE '^[-+_].*WFPhotoMediaContentItem.*:$' /tmp/ck.s | cut -c1-160 | head -120
@@ -35,5 +39,4 @@ jobs:
           awk '/^[-+_].*:$/{n=$0} /fileSize|assetResourcesForAsset|requestImageDataAndOrientation|setNetworkAccessAllowed/{print n " <- " $0}' /tmp/ck.s | cut -c1-260 | sort | uniq -c | sort -rn | head -60
       - name: Nomes em portugues
         run: |
-          RT="$(ls -d /Library/Developer/CoreSimulator/Volumes/iOS_*/Library/Developer/CoreSimulator/Profiles/Runtimes/*.simruntime/Contents/Resources/RuntimeRoot | sort | tail -1)"
           python3 .sonda/textos.py "$RT" || true
