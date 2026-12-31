@@ -1,0 +1,69 @@
+name: sonda-ios
+on:
+  push:
+    branches: ["claude/festive-fermat-6xmpxq"]
+    paths: [".github/workflows/sonda-ios.yml", ".sonda/**"]
+permissions:
+  contents: read
+jobs:
+  sonda:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sistema
+        run: |
+          sw_vers; xcodebuild -version; ls /Applications | grep -i xcode
+          xcrun simctl list runtimes
+          xcrun simctl list devices available | head -60
+      - name: Atalhos no simulador
+        run: |
+          set +e
+          xcrun simctl list runtimes -j > rt.json
+          python3 - <<'PY' > rt.txt
+          import json
+          rts=[r for r in json.load(open("rt.json"))["runtimes"] if r.get("isAvailable") and "iOS" in r["name"]]
+          rts.sort(key=lambda r:[int(x) for x in r["version"].split(".")])
+          for r in rts: print(r["version"], r.get("runtimeRoot") or r["bundlePath"]+"/Contents/Resources/RuntimeRoot", sep="\t")
+          PY
+          cat rt.txt
+          RT="$(tail -1 rt.txt | cut -f2)"
+          echo "RT=$RT" >> "$GITHUB_ENV"
+          ls "$RT/Applications"
+          ls "$RT/System/Library/PrivateFrameworks" | grep -Ei 'workflow|contentkit|actionkit|shortcut'
+      - name: Definicoes das acoes
+        run: |
+          set +e
+          python3 .sonda/actions.py "$RT"
+      - name: Propriedades no macOS
+        run: |
+          set +e
+          clang -fobjc-arc -framework Foundation .sonda/props.m -o props-mac && ./props-mac
+      - name: Propriedades no iOS (simulador)
+        run: |
+          set +e
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)["devices"]
+          ks=sorted([k for k in d if "iOS" in k and any("iPhone" in x["name"] for x in d[k])], key=lambda k:[int(x) for x in k.split("iOS-")[1].split("-")])
+          print([x["udid"] for x in d[ks[-1]] if "iPhone" in x["name"]][0])')
+          echo "UDID=$UDID"
+          xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl listapps "$UDID" | grep -E 'CFBundleIdentifier' | sort
+          xcrun -sdk iphonesimulator clang -arch arm64 -mios-simulator-version-min=16.0 -fobjc-arc -framework Foundation .sonda/props.m -o props-ios
+          xcrun simctl spawn "$UDID" "$PWD/props-ios"
+      - name: Assinatura no runner
+        run: |
+          set +e
+          python3 - <<'PY'
+          import plistlib
+          wf={"WFWorkflowClientVersion":"2605.0.5","WFWorkflowMinimumClientVersion":900,"WFWorkflowMinimumClientVersionString":"900",
+              "WFWorkflowIcon":{"WFWorkflowIconStartColor":463140863,"WFWorkflowIconGlyphNumber":59511},"WFWorkflowImportQuestions":[],
+              "WFWorkflowTypes":[],"WFWorkflowInputContentItemClasses":["WFStringContentItem"],"WFWorkflowOutputContentItemClasses":[],
+              "WFWorkflowHasOutputFallback":False,"WFWorkflowHasShortcutInputVariables":False,
+              "WFWorkflowActions":[{"WFWorkflowActionIdentifier":"is.workflow.actions.comment","WFWorkflowActionParameters":{"WFCommentActionText":"teste"}}]}
+          open("teste.shortcut","wb").write(plistlib.dumps(wf, fmt=plistlib.FMT_BINARY))
+          PY
+          shortcuts sign --mode anyone --input teste.shortcut --output teste-assinado.shortcut; echo "anyone exit=$?"
+          shortcuts sign --mode people-who-know-me --input teste.shortcut --output teste-assinado2.shortcut; echo "contacts exit=$?"
+          ls -la *.shortcut
